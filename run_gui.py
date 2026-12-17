@@ -26,6 +26,13 @@ def _show_fatal(message: str) -> None:
 
 
 def main() -> int:
+    # 必须在创建任何 Tk 窗口之前声明 DPI 感知，否则 125% 等缩放下整窗会被位图放大发糊
+    try:
+        from pulsecast.dpi import enable_dpi_awareness
+
+        enable_dpi_awareness()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from pulsecast.gui import main as gui_main
     except Exception as exc:  # noqa: BLE001

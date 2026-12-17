@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from . import widgets as W
+from .widgets import sc, scf
 from .widgets import (
     ACCENT_TEXT, AMBER, BADGE_BG, BLUE, CARD, CARD_BORDER, CARD_SUB, CHART_EMPTY, CHART_EMPTY_HINT,
     CHART_LABEL_ALT, CHIP_BG, CHIP_BORDER, CHIP_HOVER, CHIP_HOVER_BORDER, DIM, DIVIDER_SOFT,
@@ -69,6 +70,7 @@ class PresetChip(tk.Canvas):
         self._command = command
         self._selected = bool(selected)
         self._hover = False
+        width, height = sc(width), sc(height)
         self._cw, self._ch = width, height
         super().__init__(master, width=width, height=height, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self.bind("<Button-1>", lambda e: self._command(self._preset["id"]))
@@ -100,12 +102,12 @@ class PresetChip(tk.Canvas):
             fill, outline, width, fg = CHIP_HOVER, CHIP_HOVER_BORDER, 1.0, TEXT
         else:
             fill, outline, width, fg = CHIP_BG, CHIP_BORDER, 1.0, TEXT_SOFT
-        W.round_rect(self, 1, 1, w - 1, h - 1, 9, fill=fill, outline=outline, width=width)
+        W.round_rect(self, 1, 1, w - 1, h - 1, sc(9), fill=fill, outline=outline, width=width)
         if self._selected:
-            self.create_oval(3, h / 2 - 8, 19, h / 2 + 8, fill=W.mix(CARD, accent, 0.32), outline="")
-        self.create_oval(8, h / 2 - 3, 14, h / 2 + 3, fill=accent, outline="")
+            self.create_oval(sc(3), h / 2 - sc(8), sc(19), h / 2 + sc(8), fill=W.mix(CARD, accent, 0.32), outline="")
+        self.create_oval(sc(8), h / 2 - sc(3), sc(14), h / 2 + sc(3), fill=accent, outline="")
         self.create_text(
-            21, h / 2 + 0.5, text=self._preset["label"], anchor="w", fill=fg,
+            sc(21), h / 2 + 0.5, text=self._preset["label"], anchor="w", fill=fg,
             font=W.ui_font(8, "bold" if self._selected else "normal"),
         )
 
@@ -116,7 +118,7 @@ class HeartChart(tk.Canvas):
 
     def __init__(self, master: tk.Misc, height: int = 96, bg: str | None = None):
         bg = bg or CARD_SUB
-        super().__init__(master, width=200, height=height, bg=bg, highlightthickness=0, bd=0)
+        super().__init__(master, width=sc(200), height=sc(height), bg=bg, highlightthickness=0, bd=0)
         self._bg = bg
         self._report: dict[str, Any] | None = None
         self._live = False
@@ -148,14 +150,14 @@ class HeartChart(tk.Canvas):
                 except (KeyError, TypeError, ValueError):
                     continue
         if not pts:
-            self.create_text(w / 2, h / 2 - 7, text=self._empty_text, fill=CHART_EMPTY, font=W.ui_font(9))
-            self.create_text(w / 2, h / 2 + 11, text="开始统计后，心率曲线会实时绘制在这里", fill=CHART_EMPTY_HINT, font=W.ui_font(8))
+            self.create_text(w / 2, h / 2 - sc(7), text=self._empty_text, fill=CHART_EMPTY, font=W.ui_font(9))
+            self.create_text(w / 2, h / 2 + sc(11), text="开始统计后，心率曲线会实时绘制在这里", fill=CHART_EMPTY_HINT, font=W.ui_font(8))
             return
         preset = (report or {}).get("preset") or {}
         line_col = preset.get("color") or RED
-        left, right, top, bottom = 32, 10, 9, 18
-        plot_w = max(24, w - left - right)
-        plot_h = max(20, h - top - bottom)
+        left, right, top, bottom = sc(32), sc(10), sc(9), sc(18)
+        plot_w = max(sc(24), w - left - right)
+        plot_h = max(sc(20), h - top - bottom)
         bpms = [b for _, b in pts]
         bmin, bmax = min(bpms), max(bpms)
         span = max(bmax - bmin, 24)
@@ -180,13 +182,13 @@ class HeartChart(tk.Canvas):
             val = y_lo + (y_hi - y_lo) * i / 3.0
             y = map_y(val)
             self.create_line(left, y, w - right, y, fill=GRID, width=1)
-            self.create_text(left - 6, y, text=str(int(round(val))), anchor="e", fill=CHART_LABEL_ALT, font=W.num_font(7))
+            self.create_text(left - sc(6), y, text=str(int(round(val))), anchor="e", fill=CHART_LABEL_ALT, font=W.num_font(7))
         # X 轴时间刻度（起点 / 中点 / 终点）
         for frac in (0.0, 0.5, 1.0):
             label = format_duration(t_max * frac)
             x = left + plot_w * frac
             anchor = "w" if frac == 0.0 else ("e" if frac == 1.0 else "center")
-            self.create_text(x, h - 7, text=label, anchor=anchor, fill=CHART_LABEL_ALT, font=W.mono_font(7))
+            self.create_text(x, h - sc(7), text=label, anchor=anchor, fill=CHART_LABEL_ALT, font=W.mono_font(7))
 
         coords: list[float] = []
         for t, bpm in pts:
@@ -196,13 +198,14 @@ class HeartChart(tk.Canvas):
             polygon = [coords[0], base_y] + coords + [coords[-2], base_y]
             self.create_polygon(polygon, fill=fill_col, outline="")
             self.create_line(
-                coords, fill=line_col, width=2.2, smooth=True, splinesteps=10,
+                coords, fill=line_col, width=scf(2.2), smooth=True, splinesteps=10,
                 capstyle=tk.ROUND, joinstyle=tk.ROUND,
             )
         # 端点高亮
         lx, ly = coords[-2], coords[-1]
-        self.create_oval(lx - 4, ly - 4, lx + 4, ly + 4, fill=W.mix(self._bg, line_col, 0.4), outline="")
-        self.create_oval(lx - 2.2, ly - 2.2, lx + 2.2, ly + 2.2, fill=line_col, outline="#FFFFFF")
+        r1, r2 = sc(4), scf(2.2)
+        self.create_oval(lx - r1, ly - r1, lx + r1, ly + r1, fill=W.mix(self._bg, line_col, 0.4), outline="")
+        self.create_oval(lx - r2, ly - r2, lx + r2, ly + r2, fill=line_col, outline="#FFFFFF")
 
 
 class ZoneRow(tk.Canvas):
@@ -210,7 +213,8 @@ class ZoneRow(tk.Canvas):
 
     def __init__(self, master: tk.Misc, height: int = 28, bg: str | None = None):
         bg = bg or CARD_SUB
-        super().__init__(master, width=200, height=height, bg=bg, highlightthickness=0, bd=0)
+        height = sc(height)
+        super().__init__(master, width=sc(200), height=height, bg=bg, highlightthickness=0, bd=0)
         self._zone: dict[str, Any] | None = None
         self._h = height
         self.bind("<Configure>", lambda e: self._draw())
@@ -228,18 +232,18 @@ class ZoneRow(tk.Canvas):
             return
         col = z.get("color", RED)
         pct = int(round(float(z.get("percent", 0))))
-        ty = h / 2 - 4
+        ty = h / 2 - sc(4)
         self.create_text(0, ty, text=z.get("label", ""), anchor="w", fill=col, font=W.ui_font(8, "bold"))
-        self.create_text(32, ty + 0.5, text=z.get("range", ""), anchor="w", fill=ZONE_RANGE, font=W.ui_font(7))
+        self.create_text(sc(32), ty + 0.5, text=z.get("range", ""), anchor="w", fill=ZONE_RANGE, font=W.ui_font(7))
         self.create_text(w, ty + 0.5, text=format_duration(z.get("seconds", 0)), anchor="e", fill=MUTED, font=W.mono_font(8))
-        self.create_text(w - 41, ty, text=f"{pct}%", anchor="e", fill=TEXT, font=W.num_font(9, "bold"))
-        bar_y1, bar_y2 = h - 8, h - 4
-        W.round_rect(self, 0, bar_y1, w, bar_y2, 2, fill=CARD_BORDER, outline="")
+        self.create_text(w - sc(41), ty, text=f"{pct}%", anchor="e", fill=TEXT, font=W.num_font(9, "bold"))
+        bar_y1, bar_y2 = h - sc(8), h - sc(4)
+        W.round_rect(self, 0, bar_y1, w, bar_y2, sc(2), fill=CARD_BORDER, outline="")
         fill_w = w * max(0.0, min(100.0, float(z.get("percent", 0)))) / 100.0
-        if z.get("seconds", 0) and fill_w < 3:
-            fill_w = 3
-        if fill_w >= 2:
-            W.round_rect(self, 0, bar_y1, fill_w, bar_y2, 2, fill=col, outline="")
+        if z.get("seconds", 0) and fill_w < sc(3):
+            fill_w = sc(3)
+        if fill_w >= sc(2):
+            W.round_rect(self, 0, bar_y1, fill_w, bar_y2, sc(2), fill=col, outline="")
 
 
 class EffectBar(tk.Canvas):
@@ -247,7 +251,7 @@ class EffectBar(tk.Canvas):
 
     def __init__(self, master: tk.Misc, height: int = 7, bg: str | None = None):
         bg = bg or CARD_SUB
-        super().__init__(master, width=80, height=height, bg=bg, highlightthickness=0, bd=0)
+        super().__init__(master, width=sc(80), height=sc(height), bg=bg, highlightthickness=0, bd=0)
         self._frac = 0.0
         self._color = BLUE
         self.bind("<Configure>", lambda e: self._draw())
@@ -265,8 +269,8 @@ class EffectBar(tk.Canvas):
             return
         W.round_rect(self, 0, 1, w, h - 1, (h - 2) / 2, fill=CARD_BORDER, outline="")
         fw = w * self._frac
-        if fw >= 2:
-            W.round_rect(self, 0, 1, max(4, fw), h - 1, (h - 2) / 2, fill=self._color, outline="")
+        if fw >= sc(2):
+            W.round_rect(self, 0, 1, max(sc(4), fw), h - 1, (h - 2) / 2, fill=self._color, outline="")
 
 
 class MetricBox(tk.Frame):
@@ -274,15 +278,15 @@ class MetricBox(tk.Frame):
 
     def __init__(self, master: tk.Misc, title: str, unit: str = ""):
         super().__init__(master, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
-        tk.Label(self, text=title, font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w").pack(fill="x", padx=9, pady=(4, 0))
+        tk.Label(self, text=title, font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w").pack(fill="x", padx=sc(9), pady=(sc(4), 0))
         row = tk.Frame(self, bg=CARD_SUB)
-        row.pack(fill="x", padx=9, pady=(0, 0))
+        row.pack(fill="x", padx=sc(9), pady=(0, 0))
         self.value_lbl = tk.Label(row, text="—", font=W.num_font(16, "bold"), fg=TEXT, bg=CARD_SUB)
         self.value_lbl.pack(side="left")
         self.unit_lbl = tk.Label(row, text=unit, font=W.num_font(8, "bold"), fg=DIM, bg=CARD_SUB)
-        self.unit_lbl.pack(side="left", padx=(3, 0), pady=(5, 0))
+        self.unit_lbl.pack(side="left", padx=(sc(3), 0), pady=(sc(5), 0))
         self.sub_lbl = tk.Label(self, text=" ", font=W.ui_font(7), fg=DIM, bg=CARD_SUB, anchor="w")
-        self.sub_lbl.pack(fill="x", padx=9, pady=(0, 2))
+        self.sub_lbl.pack(fill="x", padx=sc(9), pady=(0, sc(2)))
 
     def set(self, value: str, sub: str = "", color: str | None = None, sub_color: str | None = None, unit: str | None = None) -> None:
         self.value_lbl.configure(text=value, fg=color or TEXT)
@@ -302,7 +306,7 @@ class WorkoutReportView(tk.Frame):
         self.scroll = W.ScrollFrame(self, bg=CARD)
         self.scroll.pack(fill="both", expand=True)
         self.wrap = tk.Frame(self.scroll.inner, bg=CARD)
-        self.wrap.pack(fill="x", padx=14, pady=(4, 4))
+        self.wrap.pack(fill="x", padx=sc(14), pady=(sc(4), sc(4)))
         self._build_empty()
         self._build_content()
         self.show_empty(
@@ -313,28 +317,28 @@ class WorkoutReportView(tk.Frame):
     # ------------------------------------------------------------------ 构建
     def _build_empty(self) -> None:
         self.empty = tk.Frame(self.wrap, bg=CARD)
-        icon = tk.Canvas(self.empty, width=78, height=78, bg=CARD, highlightthickness=0, bd=0)
-        icon.pack(pady=(14, 6))
-        icon.create_oval(5, 5, 73, 73, outline=EMPTY_ICON_1, width=1)
-        icon.create_oval(13, 13, 65, 65, outline=EMPTY_ICON_2, width=1)
+        icon = tk.Canvas(self.empty, width=sc(78), height=sc(78), bg=CARD, highlightthickness=0, bd=0)
+        icon.pack(pady=(sc(14), sc(6)))
+        icon.create_oval(sc(5), sc(5), sc(73), sc(73), outline=EMPTY_ICON_1, width=1)
+        icon.create_oval(sc(13), sc(13), sc(65), sc(65), outline=EMPTY_ICON_2, width=1)
         pts: list[float] = []
         for i in range(41):
             x = 14 + i * (50 / 40)
             phase = (i / 40.0) * 2.0 % 1.0
             d = (phase - 0.33) / 0.12
             y = 39 - 13 * math.exp(-0.5 * d * d) * (1.0 if 0.25 < phase < 0.45 else 0.25)
-            pts.extend((x, y))
-        icon.create_line(pts, fill=RED, width=2.2, smooth=True, capstyle=tk.ROUND)
+            pts.extend((sc(x), sc(y)))
+        icon.create_line(pts, fill=RED, width=scf(2.2), smooth=True, capstyle=tk.ROUND)
         self.empty_title = tk.Label(self.empty, text="", font=W.ui_font(12, "bold"), fg=TEXT, bg=CARD)
         self.empty_title.pack()
         self.empty_hint = tk.Label(
-            self.empty, text="", font=W.ui_font(8), fg=MUTED, bg=CARD, justify="center", wraplength=330,
+            self.empty, text="", font=W.ui_font(8), fg=MUTED, bg=CARD, justify="center", wraplength=sc(330),
         )
-        self.empty_hint.pack(pady=(5, 0), padx=10)
+        self.empty_hint.pack(pady=(sc(5), 0), padx=sc(10))
         tk.Label(
             self.empty, text="消耗千卡  ·  心率区间  ·  训练效果  ·  负荷趋势",
             font=W.ui_font(8), fg=EMPTY_FOOT, bg=CARD,
-        ).pack(pady=(10, 14))
+        ).pack(pady=(sc(10), sc(14)))
 
     def _build_content(self) -> None:
         c = tk.Frame(self.wrap, bg=CARD)
@@ -343,20 +347,20 @@ class WorkoutReportView(tk.Frame):
         # 标题行
         head = tk.Frame(c, bg=CARD)
         head.pack(fill="x")
-        self.dot = tk.Canvas(head, width=16, height=34, bg=CARD, highlightthickness=0, bd=0)
-        self.dot.pack(side="left", padx=(0, 6))
+        self.dot = tk.Canvas(head, width=sc(16), height=sc(34), bg=CARD, highlightthickness=0, bd=0)
+        self.dot.pack(side="left", padx=(0, sc(6)))
         title_box = tk.Frame(head, bg=CARD)
         title_box.pack(side="left", fill="x", expand=True)
         self.title_lbl = tk.Label(title_box, text="—", font=W.ui_font(11, "bold"), fg=TEXT, bg=CARD, anchor="w")
         self.title_lbl.pack(fill="x")
         self.meta_lbl = tk.Label(title_box, text="—", font=W.ui_font(8), fg=MUTED, bg=CARD, anchor="w")
-        self.meta_lbl.pack(fill="x", pady=(1, 0))
-        self.badge_lbl = tk.Label(head, text="", font=W.ui_font(8, "bold"), fg=ACCENT_TEXT, bg=BADGE_BG, padx=9, pady=3)
-        self.badge_lbl.pack(side="right", pady=(4, 0))
+        self.meta_lbl.pack(fill="x", pady=(sc(1), 0))
+        self.badge_lbl = tk.Label(head, text="", font=W.ui_font(8, "bold"), fg=ACCENT_TEXT, bg=BADGE_BG, padx=sc(9), pady=sc(3))
+        self.badge_lbl.pack(side="right", pady=(sc(4), 0))
 
         # 指标卡
         mg = tk.Frame(c, bg=CARD)
-        mg.pack(fill="x", pady=(6, 0))
+        mg.pack(fill="x", pady=(sc(6), 0))
         for i in range(4):
             mg.grid_columnconfigure(i, weight=1, uniform="metric")
         self.m_cal = MetricBox(mg, "消耗热量", "千卡")
@@ -364,32 +368,32 @@ class WorkoutReportView(tk.Frame):
         self.m_max = MetricBox(mg, "最高心率", "BPM")
         self.m_load = MetricBox(mg, "运动负荷", "")
         for i, box in enumerate((self.m_cal, self.m_avg, self.m_max, self.m_load)):
-            box.grid(row=0, column=i, sticky="nsew", padx=(0, 6) if i < 3 else (0, 0))
+            box.grid(row=0, column=i, sticky="nsew", padx=(0, sc(6)) if i < 3 else (0, 0))
 
         # 心率曲线
         chart_card = tk.Frame(c, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
-        chart_card.pack(fill="x", pady=(6, 0))
+        chart_card.pack(fill="x", pady=(sc(6), 0))
         ch = tk.Frame(chart_card, bg=CARD_SUB)
-        ch.pack(fill="x", padx=12, pady=(4, 0))
+        ch.pack(fill="x", padx=sc(12), pady=(sc(4), 0))
         tk.Label(ch, text="心率曲线", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         self.chart_meta_lbl = tk.Label(ch, text="", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB)
         self.chart_meta_lbl.pack(side="right")
         self.chart = HeartChart(chart_card, height=64)
-        self.chart.pack(fill="x", padx=6, pady=(0, 4))
+        self.chart.pack(fill="x", padx=sc(6), pady=(0, sc(4)))
 
         # 左右并列：区间分布 / 训练效果与负荷
         self.side = tk.Frame(c, bg=CARD)
-        self.side.pack(fill="x", pady=(5, 0))
+        self.side.pack(fill="x", pady=(sc(5), 0))
         self.side.bind("<Configure>", self._on_side_resize)
 
         # 心率区间卡片
         self.zones_card = tk.Frame(self.side, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
         zh = tk.Frame(self.zones_card, bg=CARD_SUB)
-        zh.pack(fill="x", padx=12, pady=(4, 0))
+        zh.pack(fill="x", padx=sc(12), pady=(sc(4), 0))
         tk.Label(zh, text="心率区间", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
-        tk.Label(zh, text="占比 · 时长", font=W.ui_font(7), fg=DIM, bg=CARD_SUB).pack(side="right", pady=(2, 0))
+        tk.Label(zh, text="占比 · 时长", font=W.ui_font(7), fg=DIM, bg=CARD_SUB).pack(side="right", pady=(sc(2), 0))
         zbox = tk.Frame(self.zones_card, bg=CARD_SUB)
-        zbox.pack(fill="x", padx=12, pady=(1, 4))
+        zbox.pack(fill="x", padx=sc(12), pady=(sc(1), sc(4)))
         self.zone_rows: list[ZoneRow] = []
         for _ in range(5):
             row = ZoneRow(zbox, height=22)
@@ -399,38 +403,38 @@ class WorkoutReportView(tk.Frame):
         # 训练效果与负荷卡片
         self.effects_card = tk.Frame(self.side, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
         eh = tk.Frame(self.effects_card, bg=CARD_SUB)
-        eh.pack(fill="x", padx=12, pady=(4, 0))
+        eh.pack(fill="x", padx=sc(12), pady=(sc(4), 0))
         tk.Label(eh, text="训练效果与负荷", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         eb = tk.Frame(self.effects_card, bg=CARD_SUB)
-        eb.pack(fill="x", padx=12, pady=(2, 5))
+        eb.pack(fill="x", padx=sc(12), pady=(sc(2), sc(5)))
         self.aer_val, self.aer_lbl, self.aer_bar = self._effect_block(eb, "有氧训练效果")
         self.ana_val, self.ana_lbl, self.ana_bar = self._effect_block(eb, "无氧训练效果", top=4)
-        tk.Frame(eb, bg=DIVIDER_SOFT, height=1).pack(fill="x", pady=(5, 3))
+        tk.Frame(eb, bg=DIVIDER_SOFT, height=sc(1)).pack(fill="x", pady=(sc(5), sc(3)))
         load_head = tk.Frame(eb, bg=CARD_SUB)
         load_head.pack(fill="x")
-        tk.Label(load_head, text="运动负荷", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB).pack(side="left", pady=(2, 0))
+        tk.Label(load_head, text="运动负荷", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB).pack(side="left", pady=(sc(2), 0))
         self.load_val_lbl = tk.Label(load_head, text="—", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB)
         self.load_val_lbl.pack(side="right")
-        self.trend_lbl = tk.Label(eb, text="", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w", justify="left", wraplength=180)
-        self.trend_lbl.pack(fill="x", pady=(1, 0))
+        self.trend_lbl = tk.Label(eb, text="", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w", justify="left", wraplength=sc(180))
+        self.trend_lbl.pack(fill="x", pady=(sc(1), 0))
 
         self.foot_lbl = tk.Label(
-            c, text="", font=W.ui_font(7), fg=FOOT_TEXT, bg=CARD, anchor="w", justify="left", wraplength=430,
+            c, text="", font=W.ui_font(7), fg=FOOT_TEXT, bg=CARD, anchor="w", justify="left", wraplength=sc(430),
         )
-        self.foot_lbl.pack(fill="x", pady=(1, 0))
+        self.foot_lbl.pack(fill="x", pady=(sc(1), 0))
 
     def _effect_block(self, parent: tk.Misc, title: str, top: int = 0) -> tuple[tk.Label, tk.Label, EffectBar]:
         head = tk.Frame(parent, bg=CARD_SUB)
-        head.pack(fill="x", pady=(top, 0))
-        tk.Label(head, text=title, font=W.ui_font(8), fg=MUTED, bg=CARD_SUB).pack(side="left", pady=(1, 0))
+        head.pack(fill="x", pady=(sc(top), 0))
+        tk.Label(head, text=title, font=W.ui_font(8), fg=MUTED, bg=CARD_SUB).pack(side="left", pady=(sc(1), 0))
         right = tk.Frame(head, bg=CARD_SUB)
         right.pack(side="right")
         lbl = tk.Label(right, text="等待数据", font=W.ui_font(8, "bold"), fg=MUTED, bg=CARD_SUB)
-        lbl.pack(side="right", padx=(3, 0), pady=(1, 0))
+        lbl.pack(side="right", padx=(sc(3), 0), pady=(sc(1), 0))
         val = tk.Label(right, text="—", font=W.num_font(13, "bold"), fg=BLUE, bg=CARD_SUB)
         val.pack(side="right")
         bar = EffectBar(parent, height=6)
-        bar.pack(fill="x", pady=(2, 0))
+        bar.pack(fill="x", pady=(sc(2), 0))
         return val, lbl, bar
 
     def _on_side_resize(self, event: Any) -> None:
@@ -444,12 +448,12 @@ class WorkoutReportView(tk.Frame):
             self.side.grid_columnconfigure(0, weight=1)
             self.side.grid_columnconfigure(1, weight=0, minsize=0)
             self.zones_card.grid(row=0, column=0, sticky="nsew", padx=0)
-            self.effects_card.grid(row=1, column=0, sticky="nsew", padx=0, pady=(8, 0))
+            self.effects_card.grid(row=1, column=0, sticky="nsew", padx=0, pady=(sc(8), 0))
         else:
             self.side.grid_columnconfigure(0, weight=11, uniform="side")
             self.side.grid_columnconfigure(1, weight=8, uniform="side")
             self.zones_card.grid(row=0, column=0, sticky="nsew", padx=0)
-            self.effects_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+            self.effects_card.grid(row=0, column=1, sticky="nsew", padx=(sc(8), 0))
 
     # ------------------------------------------------------------------ 对外展示
     def show_empty(self, title: str, hint: str) -> None:
@@ -482,8 +486,8 @@ class WorkoutReportView(tk.Frame):
 
         # 标题与徽标
         self.dot.delete("all")
-        self.dot.create_oval(1, 9, 15, 23, fill=W.mix(CARD, accent, 0.28), outline="")
-        self.dot.create_oval(5, 13, 11, 19, fill=accent, outline="")
+        self.dot.create_oval(sc(1), sc(9), sc(15), sc(23), fill=W.mix(CARD, accent, 0.28), outline="")
+        self.dot.create_oval(sc(5), sc(13), sc(11), sc(19), fill=accent, outline="")
         self.title_lbl.configure(text=preset.get("label", "运动记录"))
         meta = f"{_fmt_datetime(report.get('startedAt', 0))} · {preset.get('groupLabel', '')} · 时长 {format_duration(report.get('durationSec', 0))}"
         if live:
@@ -579,7 +583,7 @@ class WorkoutReportView(tk.Frame):
         else:
             foot = "千卡与训练效果为估算值，仅供训练参考。"
         self.foot_lbl.configure(text=foot)
-        self.foot_lbl.configure(wraplength=430)
+        self.foot_lbl.configure(wraplength=sc(430))
 
 
 # =========================================================================== 历史记录条目
@@ -594,6 +598,7 @@ class HistoryItem(tk.Canvas):
         self._command = command
         self._selected = bool(selected)
         self._hover = False
+        width, height = sc(width), sc(height)
         self._cw, self._ch = width, height
         super().__init__(master, width=width, height=height, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self.bind("<Button-1>", lambda e: self._command(self._record["id"]))
@@ -627,20 +632,20 @@ class HistoryItem(tk.Canvas):
             fill, outline, width = HISTORY_HOVER, HISTORY_HOVER_BORDER, 1.0
         else:
             fill, outline, width = CHIP_BG, CHIP_BORDER, 1.0
-        W.round_rect(self, 1, 1, w - 1, h - 1, 10, fill=fill, outline=outline, width=width)
+        W.round_rect(self, 1, 1, w - 1, h - 1, sc(10), fill=fill, outline=outline, width=width)
         # 左侧色条
-        W.round_rect(self, 7, 10, 10, h - 10, 1.5, fill=accent, outline="")
+        W.round_rect(self, sc(7), sc(10), sc(10), h - sc(10), scf(1.5), fill=accent, outline="")
         # 第一行：项目 + 时长
-        self.create_text(17, 15, text=preset.get("label", "运动记录"), anchor="w", fill=TEXT, font=W.ui_font(9, "bold"))
-        self.create_text(w - 10, 15, text=format_duration(rec.get("durationSec", 0)), anchor="e", fill=TEXT_SOFT, font=W.mono_font(8))
+        self.create_text(sc(17), sc(15), text=preset.get("label", "运动记录"), anchor="w", fill=TEXT, font=W.ui_font(9, "bold"))
+        self.create_text(w - sc(10), sc(15), text=format_duration(rec.get("durationSec", 0)), anchor="e", fill=TEXT_SOFT, font=W.mono_font(8))
         # 第二行：时间 + 负荷
-        self.create_text(17, 31, text=_fmt_short_date(rec.get("startedAt", 0)), anchor="w", fill=MUTED, font=W.ui_font(7))
+        self.create_text(sc(17), sc(31), text=_fmt_short_date(rec.get("startedAt", 0)), anchor="w", fill=MUTED, font=W.ui_font(7))
         lv_text = f"负荷 {rec.get('load', 0)} · {rec.get('loadLevel', '')}"
-        self.create_text(w - 10, 31, text=lv_text, anchor="e", fill=rec.get("loadColor") or TEXT_SOFT, font=W.ui_font(7, "bold"))
+        self.create_text(w - sc(10), sc(31), text=lv_text, anchor="e", fill=rec.get("loadColor") or TEXT_SOFT, font=W.ui_font(7, "bold"))
         # 第三行：心率与热量
         avg = rec.get("avgBpm")
         summary = f"均 {avg if avg is not None else '—'} · 最高 {rec.get('maxBpm', '—')} BPM · {rec.get('calories', 0)} 千卡"
-        self.create_text(17, 47, text=summary, anchor="w", fill=DIM, font=W.ui_font(7))
+        self.create_text(sc(17), sc(47), text=summary, anchor="w", fill=DIM, font=W.ui_font(7))
 
 
 # =========================================================================== 个人参数对话框
@@ -671,12 +676,12 @@ class ProfileDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._cancel)
 
         box = tk.Frame(self, bg=CARD)
-        box.pack(fill="both", expand=True, padx=18, pady=14)
+        box.pack(fill="both", expand=True, padx=sc(18), pady=sc(14))
         tk.Label(box, text="个人参数", font=W.ui_font(12, "bold"), fg=TEXT, bg=CARD).pack(anchor="w")
         tk.Label(
             box, text="用于估算最大心率、消耗热量与训练效果；保存后后续统计立即生效。",
             font=W.ui_font(8), fg=MUTED, bg=CARD, anchor="w",
-        ).pack(anchor="w", pady=(2, 10))
+        ).pack(anchor="w", pady=(sc(2), sc(10)))
 
         form = tk.Frame(box, bg=CARD)
         form.pack(fill="x")
@@ -692,7 +697,7 @@ class ProfileDialog(tk.Toplevel):
             except (TypeError, ValueError):
                 text = str(defaults[key])
             tk.Label(form, text=label, font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD, anchor="w").grid(
-                row=row, column=0, sticky="w", pady=5,
+                row=row, column=0, sticky="w", pady=sc(5),
             )
             var = tk.StringVar(master=self, value=text)
             entry = tk.Entry(
@@ -700,7 +705,7 @@ class ProfileDialog(tk.Toplevel):
                 bg=W.FIELD_BG, fg=TEXT, insertbackground=TEXT, relief="flat", bd=0,
                 highlightthickness=1, highlightbackground=W.BORDER_LIGHT, highlightcolor=RED,
             )
-            entry.grid(row=row, column=1, sticky="ew", padx=(10, 6), ipady=5)
+            entry.grid(row=row, column=1, sticky="ew", padx=(sc(10), sc(6)), ipady=sc(5))
             tk.Label(form, text=unit, font=W.ui_font(8), fg=DIM, bg=CARD, width=4, anchor="w").grid(
                 row=row, column=2, sticky="w",
             )
@@ -709,14 +714,14 @@ class ProfileDialog(tk.Toplevel):
             self._entries[key] = entry
 
         self.preview_lbl = tk.Label(box, text="", font=W.ui_font(8, "bold"), fg=BLUE, bg=CARD, anchor="w")
-        self.preview_lbl.pack(fill="x", pady=(8, 0))
+        self.preview_lbl.pack(fill="x", pady=(sc(8), 0))
         self.error_lbl = tk.Label(
-            box, text="", font=W.ui_font(8), fg=ERROR_TEXT, bg=CARD, anchor="w", justify="left", wraplength=310,
+            box, text="", font=W.ui_font(8), fg=ERROR_TEXT, bg=CARD, anchor="w", justify="left", wraplength=sc(310),
         )
-        self.error_lbl.pack(fill="x", pady=(3, 0))
+        self.error_lbl.pack(fill="x", pady=(sc(3), 0))
 
         btns = tk.Frame(box, bg=CARD)
-        btns.pack(fill="x", pady=(10, 0))
+        btns.pack(fill="x", pady=(sc(10), 0))
         self.btn_save = W.RoundedButton(
             btns, "保存参数", self._save, kind="primary", height=32,
             font=W.ui_font(9, "bold"), padx=16,
@@ -726,7 +731,7 @@ class ProfileDialog(tk.Toplevel):
             btns, "取消", self._cancel, kind="secondary", height=32,
             font=W.ui_font(9, "bold"), padx=14,
         )
-        self.btn_cancel.pack(side="right", padx=(0, 8))
+        self.btn_cancel.pack(side="right", padx=(0, sc(8)))
 
         self._update_preview()
         self.update_idletasks()
@@ -823,12 +828,12 @@ class WorkoutPanel(tk.Frame):
 
         # 顶栏：标题 + 个人参数 + 统计/历史切换
         top = tk.Frame(self, bg=CARD)
-        top.pack(fill="x", padx=16, pady=(11, 7))
+        top.pack(fill="x", padx=sc(16), pady=(sc(11), sc(7)))
         tk.Label(top, text="运动记录", font=W.ui_font(13, "bold"), fg=TEXT, bg=CARD).pack(side="left")
         tk.Label(
             top, text="选择预设 → 实时统计 → 生成卡路里、心率区间与训练效果报告",
             font=W.ui_font(8), fg=MUTED, bg=CARD,
-        ).pack(side="left", padx=(10, 0), pady=(4, 0))
+        ).pack(side="left", padx=(sc(10), 0), pady=(sc(4), 0))
         self.mode_seg = W.SegmentedControl(
             top, [("stats", "运动统计"), ("history", "历史记录")], "stats",
             command=self._on_mode_change, width=178, height=30, font=W.ui_font(8, "bold"), bg=CARD,
@@ -838,16 +843,16 @@ class WorkoutPanel(tk.Frame):
             top, "个人参数", self.open_profile_dialog, kind="secondary", height=30,
             font=W.ui_font(8, "bold"), padx=12, radius=9,
         )
-        self.btn_profile.pack(side="right", padx=(0, 8), pady=(0, 0))
+        self.btn_profile.pack(side="right", padx=(0, sc(8)), pady=(0, 0))
 
         body = tk.Frame(self, bg=CARD)
-        body.pack(fill="both", expand=True, padx=16, pady=(0, 13))
-        body.grid_columnconfigure(0, minsize=252)
+        body.pack(fill="both", expand=True, padx=sc(16), pady=(0, sc(13)))
+        body.grid_columnconfigure(0, minsize=sc(252))
         body.grid_columnconfigure(1, weight=1)
         body.grid_rowconfigure(0, weight=1)
 
-        self.left_host = tk.Frame(body, bg=CARD, width=252, height=10)
-        self.left_host.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        self.left_host = tk.Frame(body, bg=CARD, width=sc(252), height=sc(10))
+        self.left_host.grid(row=0, column=0, sticky="nsew", padx=(0, sc(12)))
         self.left_host.grid_propagate(False)
         self.left_host.pack_propagate(False)
         self.right_host = tk.Frame(body, bg=CARD)
@@ -871,21 +876,21 @@ class WorkoutPanel(tk.Frame):
     def _build_setup_view(self) -> None:
         self.setup_view = tk.Frame(self.left_host, bg=CARD)
         head = tk.Frame(self.setup_view, bg=CARD)
-        head.pack(fill="x", pady=(0, 2))
+        head.pack(fill="x", pady=(0, sc(2)))
         tk.Label(head, text="选择运动预设", font=W.ui_font(10, "bold"), fg=TEXT_SOFT, bg=CARD).pack(side="left")
-        tk.Label(head, text=f"{len(WORKOUT_PRESETS)} 项", font=W.ui_font(8), fg=DIM, bg=CARD).pack(side="right", pady=(2, 0))
+        tk.Label(head, text=f"{len(WORKOUT_PRESETS)} 项", font=W.ui_font(8), fg=DIM, bg=CARD).pack(side="right", pady=(sc(2), 0))
 
         self.preset_scroll = W.ScrollFrame(self.setup_view, bg=CARD)
-        self.preset_scroll.pack(fill="both", expand=True, pady=(4, 0))
+        self.preset_scroll.pack(fill="both", expand=True, pady=(sc(4), 0))
         wrap = tk.Frame(self.preset_scroll.inner, bg=CARD)
-        wrap.pack(fill="x", padx=(0, 2))
+        wrap.pack(fill="x", padx=(0, sc(2)))
         self.preset_chips: dict[str, PresetChip] = {}
         for group in WORKOUT_GROUPS:
             ghead = tk.Frame(wrap, bg=CARD)
-            ghead.pack(fill="x", pady=(6, 4))
+            ghead.pack(fill="x", pady=(sc(6), sc(4)))
             tk.Label(ghead, text="●", font=W.ui_font(8), fg=group["color"], bg=CARD).pack(side="left")
-            tk.Label(ghead, text=group["label"], font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD).pack(side="left", padx=(3, 0))
-            tk.Label(ghead, text=group["hint"], font=W.ui_font(7), fg=DIM, bg=CARD).pack(side="left", padx=(8, 0), pady=(2, 0))
+            tk.Label(ghead, text=group["label"], font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD).pack(side="left", padx=(sc(3), 0))
+            tk.Label(ghead, text=group["hint"], font=W.ui_font(7), fg=DIM, bg=CARD).pack(side="left", padx=(sc(8), 0), pady=(sc(2), 0))
             grid = tk.Frame(wrap, bg=CARD)
             grid.pack(fill="x")
             presets = [p for p in WORKOUT_PRESETS if p["group"] == group["id"]]
@@ -894,17 +899,17 @@ class WorkoutPanel(tk.Frame):
                     grid, preset, self.select_preset, selected=(preset["id"] == self.selected_preset),
                     width=76, height=36, bg=CARD,
                 )
-                chip.grid(row=idx // 3, column=idx % 3, padx=(0, 4), pady=(0, 5), sticky="w")
+                chip.grid(row=idx // 3, column=idx % 3, padx=(0, sc(4)), pady=(0, sc(5)), sticky="w")
                 self.preset_chips[preset["id"]] = chip
 
         foot = tk.Frame(self.setup_view, bg=CARD)
-        foot.pack(fill="x", pady=(6, 0))
+        foot.pack(fill="x", pady=(sc(6), 0))
         self.profile_lbl = tk.Label(foot, text="", font=W.ui_font(7), fg=MUTED, bg=CARD, anchor="w")
-        self.profile_lbl.pack(fill="x", pady=(0, 6))
+        self.profile_lbl.pack(fill="x", pady=(0, sc(6)))
         self.sel_name_lbl = tk.Label(foot, text="", font=W.ui_font(9, "bold"), fg=RED, bg=CARD, anchor="w")
         self.sel_name_lbl.pack(fill="x")
         self.sel_hint_lbl = tk.Label(foot, text="", font=W.ui_font(8), fg=MUTED, bg=CARD, anchor="w")
-        self.sel_hint_lbl.pack(fill="x", pady=(0, 7))
+        self.sel_hint_lbl.pack(fill="x", pady=(0, sc(7)))
         self.btn_start = W.RoundedButton(
             foot, "开始统计", self.start_selected, kind="primary", height=36,
             font=W.ui_font(10, "bold"), padx=16,
@@ -912,63 +917,63 @@ class WorkoutPanel(tk.Frame):
         self.btn_start.pack(fill="x")
         self.start_hint = tk.Label(
             foot, text=self._default_hint, font=W.ui_font(7), fg=DIM, bg=CARD,
-            anchor="w", justify="left", wraplength=246,
+            anchor="w", justify="left", wraplength=sc(246),
         )
-        self.start_hint.pack(fill="x", pady=(6, 0))
+        self.start_hint.pack(fill="x", pady=(sc(6), 0))
 
     # ------------------------------------------------------------------ 左侧：实时统计
     def _build_active_view(self) -> None:
         self.active_view = tk.Frame(self.left_host, bg=CARD)
         self.active_state_lbl = tk.Label(self.active_view, text="● 正在统计", font=W.ui_font(8, "bold"), fg=GREEN, bg=CARD, anchor="w")
-        self.active_state_lbl.pack(fill="x", pady=(0, 6))
+        self.active_state_lbl.pack(fill="x", pady=(0, sc(6)))
         self.active_name_lbl = tk.Label(self.active_view, text="—", font=W.ui_font(15, "bold"), fg=TEXT, bg=CARD, anchor="w")
         self.active_name_lbl.pack(fill="x")
         self.active_meta_lbl = tk.Label(self.active_view, text="", font=W.ui_font(8), fg=MUTED, bg=CARD, anchor="w")
-        self.active_meta_lbl.pack(fill="x", pady=(1, 0))
+        self.active_meta_lbl.pack(fill="x", pady=(sc(1), 0))
 
         timer_box = tk.Frame(self.active_view, bg=CARD)
-        timer_box.pack(fill="x", pady=(14, 0))
+        timer_box.pack(fill="x", pady=(sc(14), 0))
         self.timer_lbl = tk.Label(timer_box, text="00:00:00", font=W.num_font(31, "bold"), fg=TEXT, bg=CARD, anchor="w")
         self.timer_lbl.pack(fill="x")
         tk.Label(timer_box, text="运动时长", font=W.ui_font(8), fg=DIM, bg=CARD, anchor="w").pack(fill="x", pady=(0, 0))
 
         live_box = tk.Frame(self.active_view, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
-        live_box.pack(fill="x", pady=(12, 0))
-        tk.Label(live_box, text="实时心率", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w").pack(fill="x", padx=12, pady=(7, 0))
+        live_box.pack(fill="x", pady=(sc(12), 0))
+        tk.Label(live_box, text="实时心率", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w").pack(fill="x", padx=sc(12), pady=(sc(7), 0))
         row = tk.Frame(live_box, bg=CARD_SUB)
-        row.pack(fill="x", padx=12, pady=(0, 1))
+        row.pack(fill="x", padx=sc(12), pady=(0, sc(1)))
         self.live_bpm_lbl = tk.Label(row, text="--", font=W.num_font(24, "bold"), fg=TEXT, bg=CARD_SUB)
         self.live_bpm_lbl.pack(side="left")
-        tk.Label(row, text="BPM", font=W.num_font(9, "bold"), fg=DIM, bg=CARD_SUB).pack(side="left", padx=(4, 0), pady=(8, 0))
+        tk.Label(row, text="BPM", font=W.num_font(9, "bold"), fg=DIM, bg=CARD_SUB).pack(side="left", padx=(sc(4), 0), pady=(sc(8), 0))
         self.live_zone_lbl = tk.Label(live_box, text="等待心率数据…", font=W.ui_font(8, "bold"), fg=AMBER, bg=CARD_SUB, anchor="w")
-        self.live_zone_lbl.pack(fill="x", padx=12, pady=(0, 8))
+        self.live_zone_lbl.pack(fill="x", padx=sc(12), pady=(0, sc(8)))
 
         tk.Label(
             self.active_view,
             text="切换页签或最小化窗口不会中断统计；也可以直接关闭页面服务，记录会继续等待心率数据。",
-            font=W.ui_font(7), fg=DIM, bg=CARD, anchor="w", justify="left", wraplength=246,
-        ).pack(fill="x", pady=(8, 0))
+            font=W.ui_font(7), fg=DIM, bg=CARD, anchor="w", justify="left", wraplength=sc(246),
+        ).pack(fill="x", pady=(sc(8), 0))
         self.btn_stop = W.RoundedButton(
             self.active_view, "结束并生成报告", self.stop_active, kind="danger", height=38,
             font=W.ui_font(10, "bold"), padx=16,
         )
-        self.btn_stop.pack(side="bottom", fill="x", pady=(10, 0))
+        self.btn_stop.pack(side="bottom", fill="x", pady=(sc(10), 0))
 
     # ------------------------------------------------------------------ 左侧：历史记录
     def _build_history_view(self) -> None:
         self.history_view = tk.Frame(self.left_host, bg=CARD)
         head = tk.Frame(self.history_view, bg=CARD)
-        head.pack(fill="x", pady=(0, 2))
+        head.pack(fill="x", pady=(0, sc(2)))
         tk.Label(head, text="历史记录", font=W.ui_font(10, "bold"), fg=TEXT_SOFT, bg=CARD).pack(side="left")
         self.hist_count_lbl = tk.Label(head, text="共 0 条", font=W.ui_font(8), fg=DIM, bg=CARD)
-        self.hist_count_lbl.pack(side="right", pady=(2, 0))
+        self.hist_count_lbl.pack(side="right", pady=(sc(2), 0))
         self.hist_scroll = W.ScrollFrame(self.history_view, bg=CARD)
-        self.hist_scroll.pack(fill="both", expand=True, pady=(5, 0))
+        self.hist_scroll.pack(fill="both", expand=True, pady=(sc(5), 0))
         self.hist_inner = tk.Frame(self.hist_scroll.inner, bg=CARD)
-        self.hist_inner.pack(fill="x", padx=(0, 2))
+        self.hist_inner.pack(fill="x", padx=(0, sc(2)))
         tk.Label(
             self.history_view, text="点击历史记录可在右侧回看完整报告", font=W.ui_font(7), fg=DIM, bg=CARD, anchor="w",
-        ).pack(fill="x", pady=(5, 0))
+        ).pack(fill="x", pady=(sc(5), 0))
 
     # ------------------------------------------------------------------ 预设与提示
     def select_preset(self, preset_id: str) -> None:
@@ -1043,8 +1048,8 @@ class WorkoutPanel(tk.Frame):
             self._selected_history_id = None
             tk.Label(
                 self.hist_inner, text="暂无历史记录\n完成一次运动统计后，报告会自动保存在这里。",
-                font=W.ui_font(8), fg=DIM, bg=CARD, justify="center", wraplength=220,
-            ).pack(pady=(34, 0))
+                font=W.ui_font(8), fg=DIM, bg=CARD, justify="center", wraplength=sc(220),
+            ).pack(pady=(sc(34), 0))
             return records
         if self._selected_history_id not in self._records_by_id:
             self._selected_history_id = str(records[0]["id"])
@@ -1054,7 +1059,7 @@ class WorkoutPanel(tk.Frame):
                 self.hist_inner, rec, self._select_history,
                 width=238, height=64, bg=CARD, selected=(rid == self._selected_history_id),
             )
-            item.pack(anchor="w", pady=(0, 6))
+            item.pack(anchor="w", pady=(0, sc(6)))
             self._history_items[rid] = item
         return records
 

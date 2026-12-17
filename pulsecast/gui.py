@@ -21,6 +21,7 @@ from .paths import resource_dir
 from .themes import FONT_LABELS, LAYOUT_LABELS, LAYOUTS, PRESETS, normalize_display, normalize_hex
 from .workout_ui import WorkoutPanel
 from . import widgets as W
+from .widgets import sc, scf
 from .widgets import (
     ACCENT_TEXT, AMBER, AXIS, BADGE_BG, BG, BLUE, BORDER, BORDER_LIGHT, CARD, CARD_BORDER,
     CARD_SUB, CHART_EMPTY_AXIS, CHART_LABEL, DIM, DIVIDER, ERROR_TEXT, FEED_OK, FIELD_BG, FONT_NUM,
@@ -69,17 +70,17 @@ class HeartCard(tk.Frame):
     def __init__(self, master: tk.Misc):
         super().__init__(master, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         head = tk.Frame(self, bg=CARD)
-        head.pack(fill="x", padx=18, pady=(14, 0))
+        head.pack(fill="x", padx=sc(18), pady=(sc(14), 0))
         tk.Label(head, text="实时心率", font=W.ui_font(11, "bold"), fg=TEXT, bg=CARD).pack(side="left")
         self.source_lbl = tk.Label(head, text="等待数据", font=W.ui_font(8), fg=MUTED, bg=CARD)
         self.source_lbl.pack(side="right")
 
-        self.canvas = tk.Canvas(self, bg=CARD, height=204, highlightthickness=0, bd=0)
-        self.canvas.pack(fill="x", padx=6, pady=(2, 0))
+        self.canvas = tk.Canvas(self, bg=CARD, height=sc(204), highlightthickness=0, bd=0)
+        self.canvas.pack(fill="x", padx=sc(6), pady=(sc(2), 0))
         self.canvas.bind("<Configure>", lambda e: self.redraw())
 
         stats = tk.Frame(self, bg=CARD)
-        stats.pack(fill="x", padx=18, pady=(2, 14))
+        stats.pack(fill="x", padx=sc(18), pady=(sc(2), sc(14)))
         self.stat_vars: dict[str, tk.StringVar] = {}
         for i, (key, label) in enumerate((("max", "本次最高"), ("min", "本次最低"), ("avg", "本次平均"))):
             stats.grid_columnconfigure(i, weight=1, uniform="stat")
@@ -87,10 +88,10 @@ class HeartCard(tk.Frame):
             cell.grid(row=0, column=i, sticky="w")
             tk.Label(cell, text=label, font=W.ui_font(8), fg=MUTED, bg=CARD).pack(anchor="w")
             row = tk.Frame(cell, bg=CARD)
-            row.pack(anchor="w", pady=(1, 0))
+            row.pack(anchor="w", pady=(sc(1), 0))
             var = tk.StringVar(value="—")
             tk.Label(row, textvariable=var, font=W.num_font(17, "bold"), fg=TEXT, bg=CARD).pack(side="left")
-            tk.Label(row, text="BPM", font=W.num_font(8, "bold"), fg=DIM, bg=CARD).pack(side="left", padx=(4, 0), pady=(5, 0))
+            tk.Label(row, text="BPM", font=W.num_font(8, "bold"), fg=DIM, bg=CARD).pack(side="left", padx=(sc(4), 0), pady=(sc(5), 0))
             self.stat_vars[key] = var
 
         self._snap: dict[str, Any] | None = None
@@ -187,8 +188,8 @@ class HeartCard(tk.Frame):
     def redraw(self) -> None:
         c = self.canvas
         c.delete("all")
-        w = max(340, c.winfo_width() if c.winfo_width() > 10 else 368)
-        h = 204
+        w = max(sc(340), c.winfo_width() if c.winfo_width() > 10 else sc(368))
+        h = sc(204)
         snap = self._snap or {}
         live = bool(snap.get("live"))
         demo = bool(snap.get("demo"))
@@ -196,8 +197,8 @@ class HeartCard(tk.Frame):
         recv_state = (snap.get("receiver") or {}).get("state", "stopped")
 
         # 顶部柔和主题光晕（用多个半透明感的同心圆模拟）
-        for r, color in ((150, HEART_GLOW_1), (104, HEART_GLOW_2)):
-            c.create_oval(20 - r, 62 - r, 20 + r, 62 + r, fill=color, outline="")
+        for r, color in ((sc(150), HEART_GLOW_1), (sc(104), HEART_GLOW_2)):
+            c.create_oval(sc(20) - r, sc(62) - r, sc(20) + r, sc(62) + r, fill=color, outline="")
 
         # 心形：分层绘制模拟辉光与跳动缩放
         ph = self._phase if live else 0.28
@@ -206,33 +207,33 @@ class HeartCard(tk.Frame):
         else:
             e = 0.0
         scale = 1.0 + 0.14 * e
-        hx, hy = 46, 64
+        hx, hy = sc(46), sc(64)
         if live:
             # 心跳扩散环
-            rr = 25 + 26 * ph
+            rr = sc(25) + sc(26) * ph
             ring_col = W.mix(CARD, RED, max(0.0, (1.0 - ph)) * 0.38)
-            c.create_oval(hx - rr, hy - rr, hx + rr, hy + rr, outline=ring_col, width=1.4)
-            c.create_text(hx, hy - 2, text="♥", font=("Segoe UI Symbol", int(48 * scale) + 7, "bold"), fill=W.mix(CARD, RED, 0.18))
-            c.create_text(hx, hy - 2, text="♥", font=("Segoe UI Symbol", int(44 * scale) + 2, "bold"), fill=W.mix(CARD, RED, 0.45))
-            c.create_text(hx, hy - 2, text="♥", font=("Segoe UI Symbol", int(41 * scale), "bold"), fill=RED)
-            c.create_text(hx + 1, hy - 2, text="♥", font=("Segoe UI Symbol", int(41 * scale) - 1, "bold"), fill=W.lighten(RED, 0.28))
+            c.create_oval(hx - rr, hy - rr, hx + rr, hy + rr, outline=ring_col, width=scf(1.4))
+            c.create_text(hx, hy - sc(2), text="♥", font=("Segoe UI Symbol", int(48 * scale) + 7, "bold"), fill=W.mix(CARD, RED, 0.18))
+            c.create_text(hx, hy - sc(2), text="♥", font=("Segoe UI Symbol", int(44 * scale) + 2, "bold"), fill=W.mix(CARD, RED, 0.45))
+            c.create_text(hx, hy - sc(2), text="♥", font=("Segoe UI Symbol", int(41 * scale), "bold"), fill=RED)
+            c.create_text(hx + sc(1), hy - sc(2), text="♥", font=("Segoe UI Symbol", int(41 * scale) - 1, "bold"), fill=W.lighten(RED, 0.28))
         else:
             heart_col = RED if demo else HEART_IDLE_1
-            c.create_text(hx, hy - 2, text="♥", font=("Segoe UI Symbol", 40, "bold"), fill=heart_col if live else HEART_IDLE_2)
+            c.create_text(hx, hy - sc(2), text="♥", font=("Segoe UI Symbol", 40, "bold"), fill=heart_col if live else HEART_IDLE_2)
             if demo:
-                c.create_text(hx, hy - 2, text="♥", font=("Segoe UI Symbol", 39, "bold"), fill=HEART_IDLE_3)
+                c.create_text(hx, hy - sc(2), text="♥", font=("Segoe UI Symbol", 39, "bold"), fill=HEART_IDLE_3)
 
         # 大号心率数字
         has_value = bpm is not None
         num_text = str(bpm) if has_value else "--"
         num_color = TEXT if live else (NUM_STALE if has_value and recv_state == "stale" else NUM_OFF)
-        num_id = c.create_text(84, 63, text=num_text, anchor="w", font=W.num_font(70, "bold"), fill=num_color)
-        bbox = c.bbox(num_id) or (84, 20, 190, 108)
+        num_id = c.create_text(sc(84), sc(63), text=num_text, anchor="w", font=W.num_font(70, "bold"), fill=num_color)
+        bbox = c.bbox(num_id) or (sc(84), sc(20), sc(190), sc(108))
 
         # 单位与区间
-        ux = bbox[2] + 10
+        ux = bbox[2] + sc(10)
         unit_color = TEXT if live else UNIT_OFF
-        c.create_text(ux, 46, text="BPM", anchor="w", font=W.num_font(17, "bold"), fill=unit_color)
+        c.create_text(ux, sc(46), text="BPM", anchor="w", font=W.num_font(17, "bold"), fill=unit_color)
         if live and bpm is not None:
             z_txt, z_col = zone_for(bpm), ZONE_LIVE
         elif demo and has_value:
@@ -245,7 +246,7 @@ class HeartCard(tk.Frame):
             z_txt, z_col = "蓝牙异常", RED
         else:
             z_txt, z_col = "待机", ZONE_IDLE
-        c.create_text(ux + 1, 72, text=z_txt, anchor="w", font=W.ui_font(9, "bold"), fill=z_col)
+        c.create_text(ux + sc(1), sc(72), text=z_txt, anchor="w", font=W.ui_font(9, "bold"), fill=z_col)
 
         # 底部实时心率折线图（横轴时间、纵轴 bpm）
         self._draw_chart(c, w, h, snap, live)
@@ -253,10 +254,10 @@ class HeartCard(tk.Frame):
     # ------------------------------------------------------------------ 心率折线图
     def _draw_chart(self, c: tk.Canvas, w: int, h: int, snap: dict[str, Any], live: bool) -> None:
         pts, t_now = self._chart_points(time.time())
-        plot_l, plot_r = 30.0, w - 12.0
-        plot_t, plot_b = 126.0, h - 18.0
+        plot_l, plot_r = sc(30.0), w - sc(12.0)
+        plot_t, plot_b = sc(126.0), h - sc(18.0)
         plot_w, plot_h = plot_r - plot_l, plot_b - plot_t
-        if plot_w < 40 or plot_h < 20:
+        if plot_w < sc(40) or plot_h < sc(20):
             return
         grid_col = CARD_BORDER
         axis_col = AXIS
@@ -283,7 +284,7 @@ class HeartCard(tk.Frame):
         if hi - lo < 12:
             mid = (hi + lo) / 2
             lo, hi = max(20.0, mid - 6), min(260.0, mid + 6)
-        intervals = 2 if plot_h < 86 else 3
+        intervals = 2 if plot_h < sc(86) else 3
         step = max(5.0, _nice_step((hi - lo) / intervals))
         lo = math.floor(lo / step) * step
         hi = max(lo + step, math.ceil(hi / step) * step)
@@ -307,8 +308,8 @@ class HeartCard(tk.Frame):
         while tv <= hi + 1e-6:
             ty = y_of(tv)
             c.create_line(plot_l, ty, plot_r, ty, fill=grid_col, width=1)
-            if last_label_y - ty >= 13:
-                c.create_text(plot_l - 5, ty, text=str(int(round(tv))), anchor="e", font=W.num_font(7), fill=label_col)
+            if last_label_y - ty >= sc(13):
+                c.create_text(plot_l - sc(5), ty, text=str(int(round(tv))), anchor="e", font=W.num_font(7), fill=label_col)
                 last_label_y = ty
             tv += step
 
@@ -319,9 +320,9 @@ class HeartCard(tk.Frame):
         while tt <= t_now + 1e-6:
             tx = plot_l + (tt - t0) / self._window * plot_w
             c.create_line(tx, plot_t, tx, plot_b, fill=GRID_SOFT, width=1)
-            if plot_l + 24 < tx < plot_r - 24 and tx - last_label_x >= 48:
+            if plot_l + sc(24) < tx < plot_r - sc(24) and tx - last_label_x >= sc(48):
                 c.create_text(
-                    tx, plot_b + 4, text=time.strftime("%H:%M:%S", time.localtime(tt)),
+                    tx, plot_b + sc(4), text=time.strftime("%H:%M:%S", time.localtime(tt)),
                     anchor="n", font=W.num_font(7), fill=label_col,
                 )
                 last_label_x = tx
@@ -360,23 +361,25 @@ class HeartCard(tk.Frame):
                 flat: list[float] = []
                 for px, py in sub:
                     flat.extend((px, py))
-                c.create_line(flat, fill=col, width=2.0, capstyle=tk.ROUND, joinstyle=tk.ROUND)
+                c.create_line(flat, fill=col, width=scf(2.0), capstyle=tk.ROUND, joinstyle=tk.ROUND)
 
         # 最新采样点、最新数值胶囊与状态提示
         last_ts, last_val = pts[-1]
         lx, ly = x_of(last_ts), y_of(last_val)
         if live:
-            c.create_oval(lx - 5, ly - 5, lx + 5, ly + 5, outline=W.mix(CARD, ORANGE, 0.42), width=1)
-            c.create_oval(lx - 3, ly - 3, lx + 3, ly + 3, fill=ORANGE, outline="#FFD2A6")
+            r1, r2 = sc(5), sc(3)
+            c.create_oval(lx - r1, ly - r1, lx + r1, ly + r1, outline=W.mix(CARD, ORANGE, 0.42), width=1)
+            c.create_oval(lx - r2, ly - r2, lx + r2, ly + r2, fill=ORANGE, outline="#FFD2A6")
         else:
-            c.create_oval(lx - 3.5, ly - 3.5, lx + 3.5, ly + 3.5, fill=CARD, outline=AMBER, width=1.6)
+            r3 = scf(3.5)
+            c.create_oval(lx - r3, ly - r3, lx + r3, ly + r3, fill=CARD, outline=AMBER, width=scf(1.6))
         pill_text = f"{int(round(last_val))} BPM"
-        pill_w = self._pill_font.measure(pill_text) + 14
-        pill_h = 17.0
-        px = max(plot_l + 1, min(plot_r - pill_w - 1, lx - pill_w / 2))
-        py = ly - pill_h - 6
-        if py < plot_t - 2:
-            py = min(plot_b - pill_h - 2, ly + 6)
+        pill_w = self._pill_font.measure(pill_text) + sc(14)
+        pill_h = scf(17.0)
+        px = max(plot_l + sc(1), min(plot_r - pill_w - sc(1), lx - pill_w / 2))
+        py = ly - pill_h - sc(6)
+        if py < plot_t - sc(2):
+            py = min(plot_b - pill_h - sc(2), ly + sc(6))
         if live:
             fill_c, outline_c, fg_c = W.mix(CARD, RED, 0.16), W.mix(CARD, RED, 0.75), PILL_LIVE_FG
         else:
@@ -386,7 +389,7 @@ class HeartCard(tk.Frame):
         if not live:
             recv = (snap.get("receiver") or {}).get("state", "")
             c.create_text(
-                plot_l + 4, plot_t - 1, text="接收异常" if recv == "error" else "信号中断",
+                plot_l + sc(4), plot_t - sc(1), text="接收异常" if recv == "error" else "信号中断",
                 anchor="nw", font=W.ui_font(7, "bold"), fill=AMBER,
             )
 
@@ -397,32 +400,32 @@ class StatusCard(tk.Frame):
         super().__init__(master, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         self.app = app
         wrap = tk.Frame(self, bg=CARD)
-        wrap.pack(fill="both", expand=True, padx=18, pady=(14, 13))
+        wrap.pack(fill="both", expand=True, padx=sc(18), pady=(sc(14), sc(13)))
 
         head = tk.Frame(wrap, bg=CARD)
         head.pack(fill="x")
         tk.Label(head, text="连接与广播", font=W.ui_font(11, "bold"), fg=TEXT, bg=CARD).pack(side="left")
 
         self.conn_lbl = tk.Label(wrap, text="● 等待启动", font=W.ui_font(10, "bold"), fg=DIM, bg=CARD, anchor="w")
-        self.conn_lbl.pack(fill="x", pady=(11, 1))
-        self.msg_lbl = tk.Label(wrap, text="点击右上角“启动服务”开始接收心率并广播页面", font=W.ui_font(8), fg=MUTED, bg=CARD, anchor="w", justify="left", wraplength=330)
-        self.msg_lbl.pack(fill="x", pady=(0, 8))
+        self.conn_lbl.pack(fill="x", pady=(sc(11), sc(1)))
+        self.msg_lbl = tk.Label(wrap, text="点击右上角“启动服务”开始接收心率并广播页面", font=W.ui_font(8), fg=MUTED, bg=CARD, anchor="w", justify="left", wraplength=sc(330))
+        self.msg_lbl.pack(fill="x", pady=(0, sc(8)))
 
         info = tk.Frame(wrap, bg=CARD)
         info.pack(fill="x")
         info.grid_columnconfigure(1, weight=1)
         self._info_labels: dict[str, tk.Label] = {}
         for row, (key, title) in enumerate((("device", "目标设备"), ("source", "数据来源"), ("updated", "最后更新"))):
-            tk.Label(info, text=title, font=W.ui_font(8), fg=DIM, bg=CARD, anchor="nw", width=8).grid(row=row, column=0, sticky="nw", pady=(2, 3))
-            val = tk.Label(info, text="—", font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD, anchor="nw", justify="left", wraplength=246)
-            val.grid(row=row, column=1, sticky="nw", pady=(2, 3))
+            tk.Label(info, text=title, font=W.ui_font(8), fg=DIM, bg=CARD, anchor="nw", width=8).grid(row=row, column=0, sticky="nw", pady=(sc(2), sc(3)))
+            val = tk.Label(info, text="—", font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD, anchor="nw", justify="left", wraplength=sc(246))
+            val.grid(row=row, column=1, sticky="nw", pady=(sc(2), sc(3)))
             self._info_labels[key] = val
 
-        tk.Frame(wrap, bg=BORDER, height=1).pack(fill="x", pady=(9, 9))
+        tk.Frame(wrap, bg=BORDER, height=sc(1)).pack(fill="x", pady=(sc(9), sc(9)))
 
         tk.Label(wrap, text="直播叠加地址 · OBS 浏览器源", font=W.ui_font(8), fg=DIM, bg=CARD, anchor="w").pack(fill="x")
         url_row = tk.Frame(wrap, bg=CARD)
-        url_row.pack(fill="x", pady=(3, 5))
+        url_row.pack(fill="x", pady=(sc(3), sc(5)))
         self.url_lbl = tk.Label(url_row, text="http://127.0.0.1:3030/", font=W.mono_font(9, "bold"), fg=URL_FG, bg=CARD, cursor="hand2", anchor="w")
         self.url_lbl.pack(side="left")
         self.url_lbl.bind("<Button-1>", lambda e: app.open_page())
@@ -430,30 +433,30 @@ class StatusCard(tk.Frame):
         self.btn_copy.pack(side="right")
 
         btns = tk.Frame(wrap, bg=CARD)
-        btns.pack(fill="x", pady=(0, 8))
+        btns.pack(fill="x", pady=(0, sc(8)))
         self.btn_open = W.RoundedButton(btns, "打开显示页", lambda: app.open_page(), kind="secondary", height=30, font=W.ui_font(8, "bold"), padx=12, radius=9)
         self.btn_open.pack(side="left")
         self.btn_editor = W.RoundedButton(btns, "页面编辑器", lambda: app.open_editor(), kind="secondary", height=30, font=W.ui_font(8, "bold"), padx=12, radius=9)
-        self.btn_editor.pack(side="left", padx=(7, 0))
+        self.btn_editor.pack(side="left", padx=(sc(7), 0))
 
         self.feed_caption = tk.Label(wrap, text="HRCounter 兼容源（替代 TXT.TO.HRCounter）", font=W.ui_font(8), fg=DIM, bg=CARD, anchor="w")
         self.feed_caption.pack(fill="x")
-        self.feed_lbl = tk.Label(wrap, text="http://localhost:2548/ · 未启动", font=W.mono_font(8), fg=SOFT_LABEL, bg=CARD, anchor="w", justify="left", wraplength=330)
-        self.feed_lbl.pack(fill="x", pady=(2, 0))
+        self.feed_lbl = tk.Label(wrap, text="http://localhost:2548/ · 未启动", font=W.mono_font(8), fg=SOFT_LABEL, bg=CARD, anchor="w", justify="left", wraplength=sc(330))
+        self.feed_lbl.pack(fill="x", pady=(sc(2), 0))
 
         # 左下角提示：开启手环运动模式可提升准确性与上报频率
         tip_box = tk.Frame(wrap, bg=CARD)
-        tip_box.pack(fill="x", side="bottom", pady=(6, 0))
+        tip_box.pack(fill="x", side="bottom", pady=(sc(6), 0))
         tk.Label(
             tip_box,
             text="提示：请开启手环运动模式，以增加数据准确性并降低心率上报延迟时间。",
-            font=W.ui_font(8, "bold"), fg=TIP_ACCENT, bg=CARD, anchor="w", justify="left", wraplength=330,
+            font=W.ui_font(8, "bold"), fg=TIP_ACCENT, bg=CARD, anchor="w", justify="left", wraplength=sc(330),
         ).pack(fill="x")
         tk.Label(
             tip_box,
             text="页面默认透明背景并自动适配画幅，可直接作为 OBS 浏览器源叠加；更多样式请在“页面编辑器”中调整。",
-            font=W.ui_font(8), fg=TIP_MUTED, bg=CARD, anchor="w", justify="left", wraplength=330,
-        ).pack(fill="x", pady=(3, 0))
+            font=W.ui_font(8), fg=TIP_MUTED, bg=CARD, anchor="w", justify="left", wraplength=sc(330),
+        ).pack(fill="x", pady=(sc(3), 0))
 
     def _copy_url(self) -> None:
         self.app.copy_text(self._url, self.btn_copy)
@@ -544,12 +547,12 @@ class ReceiverPanel(tk.Frame):
         body = self.scroll.inner
 
         content = tk.Frame(body, bg=CARD)
-        content.pack(fill="x", padx=20, pady=(15, 18))
+        content.pack(fill="x", padx=sc(20), pady=(sc(15), sc(18)))
 
         title_row = tk.Frame(content, bg=CARD)
         title_row.pack(fill="x")
         tk.Label(title_row, text="接收设置", font=W.ui_font(13, "bold"), fg=TEXT, bg=CARD).pack(side="left")
-        tk.Label(title_row, text="配置目标手环、信号判定与网络广播端口", font=W.ui_font(8), fg=MUTED, bg=CARD).pack(side="left", padx=(10, 0), pady=(4, 0))
+        tk.Label(title_row, text="配置目标手环、信号判定与网络广播端口", font=W.ui_font(8), fg=MUTED, bg=CARD).pack(side="left", padx=(sc(10), 0), pady=(sc(4), 0))
 
         # ---------------------------------------------------------- 目标设备
         dev_box, dev = self._section(content, "目标设备", "仅接收匹配的手环广播")
@@ -559,12 +562,12 @@ class ReceiverPanel(tk.Frame):
         m_txt.pack(side="left", fill="x", expand=True)
         tk.Label(m_txt, text="指定 MAC 地址", font=W.ui_font(10, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(anchor="w")
         self.mode_desc = tk.Label(m_txt, text="关闭时自动识别：旧款读厂商广播，新款连接标准心率服务", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w")
-        self.mode_desc.pack(anchor="w", pady=(1, 0))
+        self.mode_desc.pack(anchor="w", pady=(sc(1), 0))
         self.sw_manual = W.ToggleSwitch(mode_row, value=False, command=self._on_manual_toggle, bg=CARD_SUB)
-        self.sw_manual.pack(side="right", padx=(12, 2))
+        self.sw_manual.pack(side="right", padx=(sc(12), sc(2)))
 
         mac_row = tk.Frame(dev, bg=CARD_SUB)
-        mac_row.pack(fill="x", pady=(9, 0))
+        mac_row.pack(fill="x", pady=(sc(9), 0))
         tk.Label(mac_row, text="手环 MAC", font=W.ui_font(9), fg=MUTED, bg=CARD_SUB, width=8, anchor="w").pack(side="left")
         self.mac_entry = tk.Entry(
             mac_row, textvariable=self._mac_var, width=18, font=W.mono_font(11, "bold"),
@@ -572,19 +575,19 @@ class ReceiverPanel(tk.Frame):
             highlightthickness=1, highlightbackground=BORDER_LIGHT, highlightcolor=RED,
             disabledbackground=INPUT_DISABLED_BG, disabledforeground=DIM, justify="center",
         )
-        self.mac_entry.pack(side="left", ipady=5, padx=(0, 8))
+        self.mac_entry.pack(side="left", ipady=sc(5), padx=(0, sc(8)))
         self.mac_placeholder = tk.Label(self.mac_entry, text="自动识别（无需填写）", font=W.ui_font(9), fg=DIM, bg=INPUT_DISABLED_BG)
         self.mac_hint = tk.Label(dev, text="", font=W.ui_font(8), fg=DIM, bg=CARD_SUB, anchor="w")
-        self.mac_hint.pack(fill="x", padx=(62, 0), pady=(3, 0))
+        self.mac_hint.pack(fill="x", padx=(sc(62), 0), pady=(sc(3), 0))
 
         list_head = tk.Frame(dev, bg=CARD_SUB)
-        list_head.pack(fill="x", pady=(11, 0))
+        list_head.pack(fill="x", pady=(sc(11), 0))
         tk.Label(list_head, text="附近设备", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         self.dev_count = tk.Label(list_head, text="扫描中…", font=W.ui_font(8), fg=BLUE, bg=CARD_SUB)
         self.dev_count.pack(side="right")
 
         tree_wrap = tk.Frame(dev, bg=CARD_SUB)
-        tree_wrap.pack(fill="x", pady=(5, 0))
+        tree_wrap.pack(fill="x", pady=(sc(5), 0))
         self.tree = ttk.Treeview(
             tree_wrap, columns=("name", "addr", "rssi", "tag"), show="headings",
             height=3, style="Pulse.Treeview", selectmode="browse",
@@ -596,18 +599,18 @@ class ReceiverPanel(tk.Frame):
             ("tag", "类型", 78, "center", False),
         ):
             self.tree.heading(col, text=text, anchor=anchor)
-            self.tree.column(col, width=width, minwidth=40, anchor=anchor, stretch=stretch)
+            self.tree.column(col, width=sc(width), minwidth=sc(40), anchor=anchor, stretch=stretch)
         self.tree.tag_configure("placeholder", foreground=DIM)
         self.tree.pack(fill="x")
         self.tree.bind("<Double-1>", lambda e: self._use_selected())
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
 
         dev_btns = tk.Frame(dev, bg=CARD_SUB)
-        dev_btns.pack(fill="x", pady=(8, 0))
+        dev_btns.pack(fill="x", pady=(sc(8), 0))
         self.btn_use = W.RoundedButton(dev_btns, "使用选中设备", self._use_selected, kind="soft", height=30, font=W.ui_font(8, "bold"), padx=12, radius=9)
         self.btn_use.pack(side="left")
         self.btn_clear_dev = W.RoundedButton(dev_btns, "清空列表", self._clear_devices, kind="ghost", height=30, font=W.ui_font(8, "bold"), padx=10, radius=9)
-        self.btn_clear_dev.pack(side="left", padx=(6, 0))
+        self.btn_clear_dev.pack(side="left", padx=(sc(6), 0))
         tk.Label(dev_btns, text="双击设备可快速填入 MAC", font=W.ui_font(8), fg=DIM, bg=CARD_SUB).pack(side="right")
 
         # ---------------------------------------------------------- 高级选项
@@ -617,12 +620,12 @@ class ReceiverPanel(tk.Frame):
         d_txt = tk.Frame(demo_row, bg=CARD_SUB)
         d_txt.pack(side="left", fill="x", expand=True)
         tk.Label(d_txt, text="演示模式", font=W.ui_font(10, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(anchor="w")
-        tk.Label(d_txt, text="生成平滑的模拟心率，不读取真实蓝牙广播", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w").pack(anchor="w", pady=(1, 0))
+        tk.Label(d_txt, text="生成平滑的模拟心率，不读取真实蓝牙广播", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w").pack(anchor="w", pady=(sc(1), 0))
         self.sw_demo = W.ToggleSwitch(demo_row, value=False, bg=CARD_SUB, on_color=AMBER)
-        self.sw_demo.pack(side="right", padx=(12, 2))
+        self.sw_demo.pack(side="right", padx=(sc(12), sc(2)))
 
         stale_row = tk.Frame(adv, bg=CARD_SUB)
-        stale_row.pack(fill="x", pady=(12, 0))
+        stale_row.pack(fill="x", pady=(sc(12), 0))
         s_head = tk.Frame(stale_row, bg=CARD_SUB)
         s_head.pack(fill="x")
         tk.Label(s_head, text="信号超时判定", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
@@ -630,7 +633,7 @@ class ReceiverPanel(tk.Frame):
         self.stale_val_lbl = tk.Label(s_head, text="30 秒", font=W.num_font(11, "bold"), fg=ACCENT_TEXT, bg=CARD_SUB)
         self.stale_val_lbl.pack(side="right")
         self.slider_stale = W.RoundSlider(stale_row, value=30, from_=5, to=60, command=self._on_stale_slide, width=260, height=26, bg=CARD_SUB)
-        self.slider_stale.pack(fill="x", pady=(2, 0))
+        self.slider_stale.pack(fill="x", pady=(sc(2), 0))
         tk.Label(stale_row, text="超过该时间未收到新的心率数据，界面与页面将标记为“信号中断”。", font=W.ui_font(8), fg=DIM, bg=CARD_SUB, anchor="w").pack(fill="x")
 
         # ---------------------------------------------------------- 网络广播
@@ -639,43 +642,43 @@ class ReceiverPanel(tk.Frame):
         port_row.pack(fill="x")
         tk.Label(port_row, text="页面端口", font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         self.port_entry = self._port_entry(port_row, self.port_var)
-        self.port_entry.pack(side="left", padx=(8, 16))
+        self.port_entry.pack(side="left", padx=(sc(8), sc(16)))
         tk.Label(port_row, text="OBS 地址：http://127.0.0.1:端口/", font=W.ui_font(8), fg=DIM, bg=CARD_SUB).pack(side="left")
 
         feed_row = tk.Frame(net, bg=CARD_SUB)
-        feed_row.pack(fill="x", pady=(9, 0))
+        feed_row.pack(fill="x", pady=(sc(9), 0))
         tk.Label(feed_row, text="HRCounter 兼容源", font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         self.sw_feed = W.ToggleSwitch(feed_row, value=True, command=self._on_feed_toggle, bg=CARD_SUB)
-        self.sw_feed.pack(side="left", padx=(10, 14))
+        self.sw_feed.pack(side="left", padx=(sc(10), sc(14)))
         tk.Label(feed_row, text="端口", font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         self.feed_entry = self._port_entry(feed_row, self.feed_port_var)
-        self.feed_entry.pack(side="left", padx=(8, 12))
+        self.feed_entry.pack(side="left", padx=(sc(8), sc(12)))
         tk.Label(feed_row, text="返回 JSON：{ \"bpm\": 心率 }", font=W.ui_font(8), fg=DIM, bg=CARD_SUB).pack(side="left")
 
         # ---------------------------------------------------------- 保存（固定底栏，不随内容滚动）
         action_wrap = tk.Frame(self, bg=CARD)
         action_wrap.pack(side="bottom", fill="x")
-        tk.Frame(action_wrap, bg=DIVIDER, height=1).pack(fill="x")
+        tk.Frame(action_wrap, bg=DIVIDER, height=sc(1)).pack(fill="x")
         action = tk.Frame(action_wrap, bg=CARD)
-        action.pack(fill="x", padx=16, pady=(11, 12))
+        action.pack(fill="x", padx=sc(16), pady=(sc(11), sc(12)))
         self.btn_save = W.RoundedButton(action, "保存并应用", self.apply, kind="primary", height=36, font=W.ui_font(10, "bold"), padx=20)
         self.btn_save.pack(side="left")
         self.hint_lbl = tk.Label(action, text="修改后请点击保存并应用", font=W.ui_font(8), fg=MUTED, bg=CARD, anchor="w")
-        self.hint_lbl.pack(side="left", padx=(12, 0))
+        self.hint_lbl.pack(side="left", padx=(sc(12), 0))
 
         self.load_config(self.app.controller.config())
 
     # ------------------------------------------------------------------ 构建辅助
     def _section(self, parent: tk.Misc, title: str, hint: str = "") -> tuple[tk.Frame, tk.Frame]:
         box = tk.Frame(parent, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
-        box.pack(fill="x", pady=(12, 0))
+        box.pack(fill="x", pady=(sc(12), 0))
         head = tk.Frame(box, bg=CARD_SUB)
-        head.pack(fill="x", padx=13, pady=(10, 0))
+        head.pack(fill="x", padx=sc(13), pady=(sc(10), 0))
         tk.Label(head, text=title, font=W.ui_font(10, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         if hint:
             tk.Label(head, text=hint, font=W.ui_font(8), fg=DIM, bg=CARD_SUB).pack(side="right")
         body = tk.Frame(box, bg=CARD_SUB)
-        body.pack(fill="x", padx=13, pady=(8, 12))
+        body.pack(fill="x", padx=sc(13), pady=(sc(8), sc(12)))
         return box, body
 
     def _port_entry(self, parent: tk.Misc, var: tk.StringVar) -> tk.Entry:
@@ -725,7 +728,7 @@ class ReceiverPanel(tk.Frame):
                     self._manual_cache = text
             self._mac_var.set("")
             self.mac_entry.configure(state="disabled", bg=INPUT_DISABLED_BG, fg=DIM)
-            self.mac_placeholder.place(x=10, rely=0.5, anchor="w")
+            self.mac_placeholder.place(x=sc(10), rely=0.5, anchor="w")
             self.mode_desc.configure(text="关闭时自动识别：旧款读厂商广播，新款连接标准心率服务")
             self.mac_hint.configure(text="", fg=DIM)
 
@@ -859,6 +862,7 @@ class ReceiverPanel(tk.Frame):
 class ColorSwatch(tk.Canvas):
     def __init__(self, master: tk.Misc, color: str, command: Callable[[], None], bg: str | None = None, width: int = 30, height: int = 26):
         bg = bg or CARD_SUB
+        width, height = sc(width), sc(height)
         super().__init__(master, width=width, height=height, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self._command = command
         self._cw, self._ch = width, height
@@ -876,9 +880,9 @@ class ColorSwatch(tk.Canvas):
     def _draw(self) -> None:
         self.delete("all")
         outline = SWATCH_OUTLINE_HOVER if self._hover else SWATCH_OUTLINE
-        W.round_rect(self, 1, 1, self._cw - 1, self._ch - 1, 8, fill=self._color, outline=outline, width=1.2)
+        W.round_rect(self, 1, 1, self._cw - 1, self._ch - 1, sc(8), fill=self._color, outline=outline, width=1.2)
         # 底部轻微高光，让浅色/深色都更有质感
-        W.round_rect(self, 5, 4, self._cw - 5, 9, 3, fill=W.lighten(self._color, 0.22), outline="")
+        W.round_rect(self, sc(5), sc(4), self._cw - sc(5), sc(9), sc(3), fill=W.lighten(self._color, 0.22), outline="")
 
     def set_color(self, color: str) -> None:
         self._color = normalize_hex(color, self._color)
@@ -917,22 +921,22 @@ class DisplayPanel(tk.Frame):
         body = self.scroll.inner
 
         wrap = tk.Frame(body, bg=CARD)
-        wrap.pack(fill="x", padx=18, pady=(14, 16))
+        wrap.pack(fill="x", padx=sc(18), pady=(sc(14), sc(16)))
 
         head = tk.Frame(wrap, bg=CARD)
         head.pack(fill="x")
         tk.Label(head, text="显示设置", font=W.ui_font(13, "bold"), fg=TEXT, bg=CARD).pack(side="left")
-        tk.Label(head, text="自定义配色、版式、字号与背景，改动实时保存并同步到直播页面", font=W.ui_font(8), fg=MUTED, bg=CARD).pack(side="left", padx=(10, 0), pady=(4, 0))
-        tk.Label(head, text="● 自动保存", font=W.ui_font(8, "bold"), fg=GREEN, bg=CARD).pack(side="right", pady=(4, 0))
+        tk.Label(head, text="自定义配色、版式、字号与背景，改动实时保存并同步到直播页面", font=W.ui_font(8), fg=MUTED, bg=CARD).pack(side="left", padx=(sc(10), 0), pady=(sc(4), 0))
+        tk.Label(head, text="● 自动保存", font=W.ui_font(8, "bold"), fg=GREEN, bg=CARD).pack(side="right", pady=(sc(4), 0))
 
         cols = tk.Frame(wrap, bg=CARD)
-        cols.pack(fill="x", pady=(12, 0))
+        cols.pack(fill="x", pady=(sc(12), 0))
         cols.grid_columnconfigure(0, weight=1, uniform="dcol")
         cols.grid_columnconfigure(1, weight=1, uniform="dcol")
         left = tk.Frame(cols, bg=CARD)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, sc(7)))
         right = tk.Frame(cols, bg=CARD)
-        right.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+        right.grid(row=0, column=1, sticky="nsew", padx=(sc(7), 0))
 
         # ---------------- 左列：主题预设 / 自定义配色 / 渐变与强调
         _, presets_body = self._subcard(left, "主题预设", "8 套多色调配色")
@@ -945,7 +949,7 @@ class DisplayPanel(tk.Frame):
                 command=lambda p=pid: self.app.apply_preset(p),
                 width=64, height=60, bg=CARD_SUB,
             )
-            card.grid(row=idx // 4, column=idx % 4, padx=(0, 5), pady=(0, 5), sticky="w")
+            card.grid(row=idx // 4, column=idx % 4, padx=(0, sc(5)), pady=(0, sc(5)), sticky="w")
             self.preset_cards[pid] = card
 
         _, colors_body = self._subcard(left, "自定义配色", "点色块或输入色值")
@@ -958,9 +962,9 @@ class DisplayPanel(tk.Frame):
         g_txt = tk.Frame(grad_toggle_row, bg=CARD_SUB)
         g_txt.pack(side="left", fill="x", expand=True)
         tk.Label(g_txt, text="渐变数字", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(anchor="w")
-        tk.Label(g_txt, text="心率数字由主色平滑过渡到辅色", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB).pack(anchor="w", pady=(1, 0))
+        tk.Label(g_txt, text="心率数字由主色平滑过渡到辅色", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB).pack(anchor="w", pady=(sc(1), 0))
         self.toggles["gradient"] = W.ToggleSwitch(grad_toggle_row, value=True, command=lambda v: self._on_toggle("gradient", v), bg=CARD_SUB)
-        self.toggles["gradient"].pack(side="right", padx=(12, 2))
+        self.toggles["gradient"].pack(side="right", padx=(sc(12), sc(2)))
         self._build_slider(grad_body, "gradientAngle", "渐变角度", 0, 180, lambda v: f"{v}°")
 
         # ---------------- 右列：展示版式 / 字体与字号 / 背景与光效
@@ -976,19 +980,19 @@ class DisplayPanel(tk.Frame):
         )
         for idx, (lid, title, sub) in enumerate(layout_meta):
             tile = W.ChoiceTile(lg, title, sub, lid, command=self._on_layout_click, width=92, height=54, bg=CARD_SUB)
-            tile.grid(row=idx // 3, column=idx % 3, padx=(0, 5), pady=(0, 5), sticky="w")
+            tile.grid(row=idx // 3, column=idx % 3, padx=(0, sc(5)), pady=(0, sc(5)), sticky="w")
             self.layout_tiles[lid] = tile
 
         _, typo_body = self._subcard(right, "字体与字号", "适配不同画幅与叠加尺寸")
         self._build_slider(typo_body, "fontScale", "字号缩放", 70, 150, lambda v: f"{v}%")
-        tk.Label(typo_body, text="数字字体", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w").pack(fill="x", pady=(8, 4))
+        tk.Label(typo_body, text="数字字体", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB, anchor="w").pack(fill="x", pady=(sc(8), sc(4)))
         self.font_seg = W.SegmentedControl(
             typo_body,
             [("modern", "现代无衬线"), ("serif", "优雅衬线"), ("mono", "等宽数字"), ("rounded", "圆润亲和")],
             "modern", command=self._on_font_change, height=34, bg=CARD_SUB, width=270, font=W.ui_font(8, "bold"),
         )
         self.font_seg.pack(fill="x")
-        tk.Label(typo_body, text="心形、实时心率曲线、标签等元素可在下方“显示元素”中开关；尺寸会自动适配当前画幅。", font=W.ui_font(8), fg=DIM, bg=CARD_SUB, anchor="w", justify="left", wraplength=278).pack(fill="x", pady=(8, 0))
+        tk.Label(typo_body, text="心形、实时心率曲线、标签等元素可在下方“显示元素”中开关；尺寸会自动适配当前画幅。", font=W.ui_font(8), fg=DIM, bg=CARD_SUB, anchor="w", justify="left", wraplength=sc(278)).pack(fill="x", pady=(sc(8), 0))
 
         _, bg_body = self._subcard(right, "背景与光效", "OBS 叠加建议透明背景")
         self.bg_seg = W.SegmentedControl(
@@ -998,21 +1002,21 @@ class DisplayPanel(tk.Frame):
         )
         self.bg_seg.pack(fill="x")
         self.bg_area = tk.Frame(bg_body, bg=CARD_SUB)
-        self.bg_area.pack(fill="x", pady=(7, 0))
-        self.bg_hint = tk.Label(self.bg_area, text="透明背景不会遮挡直播画面，推荐用于 OBS 浏览器源叠加。", font=W.ui_font(8), fg=DIM, bg=CARD_SUB, anchor="w", justify="left", wraplength=278)
+        self.bg_area.pack(fill="x", pady=(sc(7), 0))
+        self.bg_hint = tk.Label(self.bg_area, text="透明背景不会遮挡直播画面，推荐用于 OBS 浏览器源叠加。", font=W.ui_font(8), fg=DIM, bg=CARD_SUB, anchor="w", justify="left", wraplength=sc(278))
         for key, label in (("backgroundColor", "背景纯色"), ("bgGradientA", "渐变起点"), ("bgGradientB", "渐变终点")):
             self.bg_rows[key] = self._build_color_row(self.bg_area, key, label)
         self._build_slider(bg_body, "backgroundOpacity", "背景不透明度", 0, 100, lambda v: f"{v}%")
         self._build_slider(bg_body, "cardOpacity", "卡片不透明度", 0, 100, lambda v: f"{v}%")
         self._build_slider(bg_body, "glow", "光效强度", 0, 100, lambda v: f"{v}%")
         border_row = tk.Frame(bg_body, bg=CARD_SUB)
-        border_row.pack(fill="x", pady=(6, 0))
+        border_row.pack(fill="x", pady=(sc(6), 0))
         b_txt = tk.Frame(border_row, bg=CARD_SUB)
         b_txt.pack(side="left", fill="x", expand=True)
         tk.Label(b_txt, text="渐变描边光效", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(anchor="w")
-        tk.Label(b_txt, text="为玻璃卡片边缘添加主题色高光", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB).pack(anchor="w", pady=(1, 0))
+        tk.Label(b_txt, text="为玻璃卡片边缘添加主题色高光", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB).pack(anchor="w", pady=(sc(1), 0))
         self.toggles["borderGlow"] = W.ToggleSwitch(border_row, value=True, command=lambda v: self._on_toggle("borderGlow", v), bg=CARD_SUB)
-        self.toggles["borderGlow"].pack(side="right", padx=(12, 2))
+        self.toggles["borderGlow"].pack(side="right", padx=(sc(12), sc(2)))
 
         # ---------------- 左列追加：显示元素
         _, elem_body = self._subcard(left, "显示元素", "按需增减叠加内容")
@@ -1032,7 +1036,7 @@ class DisplayPanel(tk.Frame):
         )
         for idx, (key, label) in enumerate(elements):
             cell = tk.Frame(eg, bg=CARD_SUB)
-            cell.grid(row=idx // 2, column=idx % 2, sticky="ew", padx=(0, 8), pady=4)
+            cell.grid(row=idx // 2, column=idx % 2, sticky="ew", padx=(0, sc(8)), pady=sc(4))
             tk.Label(cell, text=label, font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD_SUB, anchor="w").pack(side="left")
             sw = W.ToggleSwitch(cell, value=True, command=lambda v, k=key: self._on_toggle(k, v), bg=CARD_SUB)
             sw.pack(side="right")
@@ -1040,24 +1044,24 @@ class DisplayPanel(tk.Frame):
 
         # ---------------- 底部操作行
         foot = tk.Frame(wrap, bg=CARD)
-        foot.pack(fill="x", pady=(14, 0))
+        foot.pack(fill="x", pady=(sc(14), 0))
         W.RoundedButton(foot, "打开页面编辑器", self.app.open_editor, kind="primary", height=34, font=W.ui_font(9, "bold"), padx=16).pack(side="left")
-        W.RoundedButton(foot, "恢复默认样式", self.app.reset_display, kind="secondary", height=34, font=W.ui_font(9, "bold"), padx=16).pack(side="left", padx=(8, 0))
-        tk.Label(foot, text="更改自动写入 pulsecast_config.json", font=W.ui_font(8), fg=DIM, bg=CARD).pack(side="right", pady=(6, 0))
+        W.RoundedButton(foot, "恢复默认样式", self.app.reset_display, kind="secondary", height=34, font=W.ui_font(9, "bold"), padx=16).pack(side="left", padx=(sc(8), 0))
+        tk.Label(foot, text="更改自动写入 pulsecast_config.json", font=W.ui_font(8), fg=DIM, bg=CARD).pack(side="right", pady=(sc(6), 0))
 
         self.load_display(self.display)
 
     # ------------------------------------------------------------------ 构建辅助
     def _subcard(self, parent: tk.Misc, title: str, hint: str = "") -> tuple[tk.Frame, tk.Frame]:
         box = tk.Frame(parent, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
-        box.pack(fill="x", pady=(0, 11))
+        box.pack(fill="x", pady=(0, sc(11)))
         head = tk.Frame(box, bg=CARD_SUB)
-        head.pack(fill="x", padx=12, pady=(9, 0))
+        head.pack(fill="x", padx=sc(12), pady=(sc(9), 0))
         tk.Label(head, text=title, font=W.ui_font(10, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         if hint:
             tk.Label(head, text=hint, font=W.ui_font(8), fg=DIM, bg=CARD_SUB).pack(side="right")
         body = tk.Frame(box, bg=CARD_SUB)
-        body.pack(fill="x", padx=12, pady=(8, 11))
+        body.pack(fill="x", padx=sc(12), pady=(sc(8), sc(11)))
         return box, body
 
     def _build_color_row(self, parent: tk.Misc, key: str, label: str) -> tk.Frame:
@@ -1071,20 +1075,20 @@ class DisplayPanel(tk.Frame):
             bg=FIELD_BG, fg=TEXT, insertbackground=TEXT, relief="flat", bd=0,
             highlightthickness=1, highlightbackground=BORDER_LIGHT, highlightcolor=RED,
         )
-        entry.pack(side="right", ipady=4)
+        entry.pack(side="right", ipady=sc(4))
         self.hex_entries[key] = entry
         swatch = ColorSwatch(row, "#FFFFFF", lambda k=key: self._choose_color(k), bg=CARD_SUB)
-        swatch.pack(side="right", padx=(0, 6))
+        swatch.pack(side="right", padx=(0, sc(6)))
         self.swatches[key] = swatch
         entry.bind("<Return>", lambda e, k=key: self._commit_hex(k))
         entry.bind("<FocusOut>", lambda e, k=key: self._commit_hex(k))
         entry.bind("<KeyRelease>", lambda e, k=key: self._on_hex_key(k))
-        row.pack(fill="x", pady=2)
+        row.pack(fill="x", pady=sc(2))
         return row
 
     def _build_slider(self, parent: tk.Misc, key: str, label: str, from_: int, to: int, fmt: Callable[[int], str]) -> None:
         box = tk.Frame(parent, bg=CARD_SUB)
-        box.pack(fill="x", pady=(7, 0))
+        box.pack(fill="x", pady=(sc(7), 0))
         head = tk.Frame(box, bg=CARD_SUB)
         head.pack(fill="x")
         tk.Label(head, text=label, font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
@@ -1096,7 +1100,7 @@ class DisplayPanel(tk.Frame):
             box, value=from_, from_=from_, to=to, width=260, height=26, bg=CARD_SUB,
             command=lambda v, k=key: self._on_slider(k, v),
         )
-        slider.pack(fill="x", pady=(1, 0))
+        slider.pack(fill="x", pady=(sc(1), 0))
         self.sliders[key] = slider
 
     # ------------------------------------------------------------------ 颜色与配置交互
@@ -1212,12 +1216,12 @@ class DisplayPanel(tk.Frame):
             row = self.bg_rows[key]
             show = (key == "backgroundColor" and mode == "solid") or (key in ("bgGradientA", "bgGradientB") and mode == "gradient")
             if show:
-                row.pack(fill="x", pady=2)
+                row.pack(fill="x", pady=sc(2))
             else:
                 row.pack_forget()
         if mode == "transparent":
             self.bg_hint.configure(text="透明背景不会遮挡直播画面，推荐用于 OBS 浏览器源叠加。")
-            self.bg_hint.pack(fill="x", pady=(2, 0))
+            self.bg_hint.pack(fill="x", pady=(sc(2), 0))
         else:
             self.bg_hint.pack_forget()
         bg_enabled = mode != "transparent"
@@ -1266,31 +1270,31 @@ class LogPanel(tk.Frame):
             "error": ERROR_TEXT,
         }
         head = tk.Frame(self, bg=CARD)
-        head.pack(fill="x", padx=14, pady=(9, 4))
+        head.pack(fill="x", padx=sc(14), pady=(sc(9), sc(4)))
         tk.Label(head, text="运行日志", font=W.ui_font(10, "bold"), fg=TEXT, bg=CARD).pack(side="left")
         self.count_lbl = tk.Label(head, text="实时记录接收、广播与设置变化", font=W.ui_font(8), fg=DIM, bg=CARD)
-        self.count_lbl.pack(side="left", padx=(10, 0), pady=(2, 0))
+        self.count_lbl.pack(side="left", padx=(sc(10), 0), pady=(sc(2), 0))
         self.btn_copy = W.RoundedButton(head, "复制日志", self._copy, kind="ghost", height=26, font=W.ui_font(8, "bold"), padx=9, radius=8)
         self.btn_copy.pack(side="right")
         self.btn_clear = W.RoundedButton(head, "清空显示", self.app.clear_log_display, kind="ghost", height=26, font=W.ui_font(8, "bold"), padx=9, radius=8)
-        self.btn_clear.pack(side="right", padx=(0, 4))
+        self.btn_clear.pack(side="right", padx=(0, sc(4)))
         self.btn_live_log = W.RoundedButton(
             head, "实时心率日志：关", self._toggle_live_log, kind="soft", height=26,
             font=W.ui_font(8, "bold"), padx=9, radius=8,
         )
-        self.btn_live_log.pack(side="right", padx=(0, 4))
+        self.btn_live_log.pack(side="right", padx=(0, sc(4)))
 
         body = tk.Frame(self, bg=CARD)
-        body.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        body.pack(fill="both", expand=True, padx=sc(8), pady=(0, sc(8)))
         self.text = tk.Text(
             body, height=6, bg=LOG_BG, fg=TEXT_SOFT, font=W.mono_font(9), relief="flat", bd=0,
-            wrap="word", padx=10, pady=6, insertbackground=TEXT, selectbackground=LOG_SELECT,
+            wrap="word", padx=sc(10), pady=sc(6), insertbackground=TEXT, selectbackground=LOG_SELECT,
             highlightthickness=0, spacing1=1, spacing3=1,
         )
         self.vsb = ttk.Scrollbar(body, orient="vertical", command=self.text.yview, style="Pulse.Vertical.TScrollbar")
         self.text.configure(yscrollcommand=self.vsb.set, state="disabled")
         self.text.pack(side="left", fill="both", expand=True)
-        self.vsb.pack(side="right", fill="y", padx=(4, 0))
+        self.vsb.pack(side="right", fill="y", padx=(sc(4), 0))
         for tag, color in self.LEVEL_COLORS.items():
             self.text.tag_configure(tag, foreground=color)
 
@@ -1389,20 +1393,20 @@ class SupportDialog(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self._close())
 
         box = tk.Frame(self, bg=CARD)
-        box.pack(fill="both", expand=True, padx=22, pady=18)
+        box.pack(fill="both", expand=True, padx=sc(22), pady=sc(18))
 
         self.title_lbl = tk.Label(box, text=SUPPORT_TITLE, font=W.ui_font(14, "bold"), fg=TEXT, bg=CARD)
         self.title_lbl.pack(anchor="center")
         self.body_lbl = tk.Label(
             box, text=SUPPORT_BODY, font=W.ui_font(9), fg=TEXT_SOFT, bg=CARD,
-            justify="center", wraplength=330,
+            justify="center", wraplength=sc(330),
         )
-        self.body_lbl.pack(anchor="center", pady=(7, 12))
+        self.body_lbl.pack(anchor="center", pady=(sc(7), sc(12)))
 
         self.qr_card = tk.Frame(box, bg="#FFFFFF", highlightbackground=CARD_BORDER, highlightthickness=1)
         self.qr_card.pack(anchor="center")
         qr_inner = tk.Frame(self.qr_card, bg="#FFFFFF")
-        qr_inner.pack(padx=8, pady=8)
+        qr_inner.pack(padx=sc(8), pady=sc(8))
         try:
             self._qr_image = tk.PhotoImage(file=SUPPORT_QR_PATH)
             self.qr_label = tk.Label(qr_inner, image=self._qr_image, bg="#FFFFFF", bd=0)
@@ -1417,10 +1421,10 @@ class SupportDialog(tk.Toplevel):
         self.caption_lbl = tk.Label(
             box, text=SUPPORT_CAPTION, font=W.ui_font(8, "bold"), fg=MUTED, bg=CARD,
         )
-        self.caption_lbl.pack(anchor="center", pady=(8, 0))
+        self.caption_lbl.pack(anchor="center", pady=(sc(8), 0))
 
         btns = tk.Frame(box, bg=CARD)
-        btns.pack(fill="x", pady=(12, 0))
+        btns.pack(fill="x", pady=(sc(12), 0))
         self.btn_close = W.RoundedButton(
             btns, "关闭", self._close, kind="secondary", height=32,
             font=W.ui_font(9, "bold"), padx=22,
@@ -1477,6 +1481,12 @@ class PulseCastApp(tk.Tk):
         self._last_theme_check = 0.0
         self.support_dialog: SupportDialog | None = None
 
+        # 高 DPI：显式设置 Tk 字体缩放，使点数字体与像素布局按同一倍率放大
+        try:
+            self.tk.call("tk", "scaling", (96.0 / 72.0) * W.UI_SCALE)
+        except tk.TclError:
+            pass
+
         # 先按配置应用深色/亮色/跟随系统主题，再构建界面
         mode = (self.controller.config().get("appearance") or {}).get("theme", "dark")
         self._apply_palette_mode(mode)
@@ -1484,7 +1494,7 @@ class PulseCastApp(tk.Tk):
         self.title(APP_TITLE)
         self.configure(bg=BG)
         self._center_window(1280, 920)
-        self.minsize(1240, 860)
+        self._apply_min_size()
         W.setup_styles(self)
         self._set_icon()
 
@@ -1613,13 +1623,26 @@ class PulseCastApp(tk.Tk):
         try:
             sw = self.winfo_screenwidth()
             sh = self.winfo_screenheight()
-            width = min(width, max(1240, sw - 40))
-            height = min(height, max(780, sh - 80))
+            width = min(sc(width), max(sc(1240), sw - sc(40)))
+            height = min(sc(height), max(sc(780), sh - sc(80)))
+            width = min(width, sw)
+            height = min(height, sh)
             x = max(0, (sw - width) // 2)
-            y = max(0, (sh - height) // 2 - 20)
+            y = max(0, (sh - height) // 2 - sc(20))
             self.geometry(f"{width}x{height}+{x}+{y}")
         except tk.TclError:
-            self.geometry(f"{width}x{height}")
+            self.geometry(f"{sc(width)}x{sc(height)}")
+
+    def _apply_min_size(self) -> None:
+        """最小窗口尺寸按缩放折算，并避免在小屏幕上超出可用高度。"""
+        try:
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            logical_w = max(960, int(sw / W.UI_SCALE))
+            logical_h = max(640, int(sh / W.UI_SCALE) - 90)
+            self.minsize(sc(min(1240, logical_w)), sc(min(860, logical_h)))
+        except tk.TclError:
+            self.minsize(sc(1240), sc(860))
 
     def _set_icon(self) -> None:
         try:
@@ -1634,27 +1657,27 @@ class PulseCastApp(tk.Tk):
     def _build_header(self) -> None:
         header = tk.Frame(self, bg=BG)
         self._header = header
-        header.pack(fill="x", padx=24, pady=(18, 12))
+        header.pack(fill="x", padx=sc(24), pady=(sc(18), sc(12)))
         header.grid_columnconfigure(1, weight=1)
 
         brand = tk.Frame(header, bg=BG)
         brand.grid(row=0, column=0, sticky="w")
-        logo = W.make_logo_image(46)
+        logo = W.make_logo_image(sc(46))
         if logo is not None:
             self._logo_ref = logo
-            tk.Label(brand, image=logo, bg=BG).pack(side="left", padx=(0, 12))
+            tk.Label(brand, image=logo, bg=BG).pack(side="left", padx=(0, sc(12)))
         title_box = tk.Frame(brand, bg=BG)
         title_box.pack(side="left")
         tr = tk.Frame(title_box, bg=BG)
         tr.pack(anchor="w")
         tk.Label(tr, text="PulseCast", font=(FONT_NUM, 22, "bold"), fg=TEXT, bg=BG).pack(side="left")
-        tk.Label(tr, text="心率工坊", font=W.ui_font(9, "bold"), fg=ACCENT_TEXT, bg=BADGE_BG, padx=8, pady=2).pack(side="left", padx=(9, 0), pady=(5, 0))
-        tk.Label(title_box, text="小米手环心率 · 直播叠加控制台", font=W.ui_font(8), fg=MUTED, bg=BG).pack(anchor="w", pady=(2, 0))
+        tk.Label(tr, text="心率工坊", font=W.ui_font(9, "bold"), fg=ACCENT_TEXT, bg=BADGE_BG, padx=sc(8), pady=sc(2)).pack(side="left", padx=(sc(9), 0), pady=(sc(5), 0))
+        tk.Label(title_box, text="小米手环心率 · 直播叠加控制台", font=W.ui_font(8), fg=MUTED, bg=BG).pack(anchor="w", pady=(sc(2), 0))
 
         pills = tk.Frame(header, bg=BG)
-        pills.grid(row=0, column=1, sticky="w", padx=(20, 0))
+        pills.grid(row=0, column=1, sticky="w", padx=(sc(20), 0))
         self.pill_rx = W.StatusPill(pills, "接收：未启动", DIM, bg=BG)
-        self.pill_rx.pack(side="left", padx=(0, 8))
+        self.pill_rx.pack(side="left", padx=(0, sc(8)))
         self.pill_http = W.StatusPill(pills, "广播：未启动", DIM, bg=BG)
         self.pill_http.pack(side="left")
 
@@ -1662,35 +1685,35 @@ class PulseCastApp(tk.Tk):
         btns.grid(row=0, column=2, sticky="e")
         self._live_btn_hidden: bool | None = None
         self.btn_support = W.RoundedButton(btns, "支持作者", self.open_support_dialog, kind="secondary", height=36, font=W.ui_font(9, "bold"), padx=10)
-        self.btn_support.pack(side="left", padx=(0, 6))
+        self.btn_support.pack(side="left", padx=(0, sc(6)))
         self.btn_theme = W.RoundedButton(btns, f"主题：{THEME_LABELS.get(self._theme_mode, '深色')}", self.cycle_theme, kind="secondary", height=36, font=W.ui_font(9, "bold"), padx=10)
-        self.btn_theme.pack(side="left", padx=(0, 6))
+        self.btn_theme.pack(side="left", padx=(0, sc(6)))
         self.btn_live = W.RoundedButton(btns, "隐藏实时心率", self.toggle_live_data, kind="secondary", height=36, font=W.ui_font(9, "bold"), padx=10)
-        self.btn_live.pack(side="left", padx=(0, 6))
+        self.btn_live.pack(side="left", padx=(0, sc(6)))
         self.btn_page = W.RoundedButton(btns, "打开显示页", self.open_page, kind="secondary", height=36, font=W.ui_font(9, "bold"), padx=10)
         self.btn_page.pack(side="left")
         self.btn_editor = W.RoundedButton(btns, "页面编辑器", self.open_editor, kind="secondary", height=36, font=W.ui_font(9, "bold"), padx=10)
-        self.btn_editor.pack(side="left", padx=(6, 0))
+        self.btn_editor.pack(side="left", padx=(sc(6), 0))
         self.btn_run = W.RoundedButton(btns, "启动服务", self.toggle_run, kind="success", height=36, font=W.ui_font(9, "bold"), padx=14)
-        self.btn_run.pack(side="left", padx=(6, 0))
+        self.btn_run.pack(side="left", padx=(sc(6), 0))
 
     # ------------------------------------------------------------------ 主体
     def _build_body(self) -> None:
         body = tk.Frame(self, bg=BG)
         self._body = body
-        body.pack(fill="both", expand=True, padx=24, pady=(0, 18))
-        body.grid_columnconfigure(0, minsize=382)
+        body.pack(fill="both", expand=True, padx=sc(24), pady=(0, sc(18)))
+        body.grid_columnconfigure(0, minsize=sc(382))
         body.grid_columnconfigure(1, weight=1)
         body.grid_rowconfigure(0, weight=1)
 
-        left = tk.Frame(body, bg=BG, width=382)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 18))
+        left = tk.Frame(body, bg=BG, width=sc(382))
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, sc(18)))
         left.grid_propagate(False)
         self.left_col = left
         self.heart_card = HeartCard(left)
         self.heart_card.pack(fill="x")
         self.status_card = StatusCard(left, self)
-        self.status_card.pack(fill="both", expand=True, pady=(14, 0))
+        self.status_card.pack(fill="both", expand=True, pady=(sc(14), 0))
 
         right = tk.Frame(body, bg=BG)
         right.grid(row=0, column=1, sticky="nsew")
@@ -1699,13 +1722,13 @@ class PulseCastApp(tk.Tk):
         self.right_col = right
 
         tabbar = tk.Frame(right, bg=BG)
-        tabbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        tabbar.grid(row=0, column=0, sticky="ew", pady=(0, sc(10)))
         self.tab_buttons: dict[str, W.TabButton] = {}
         for key, label, width in (("receiver", "接收设置", 116), ("display", "显示设置", 116), ("workout", "运动记录", 116)):
             btn = W.TabButton(tabbar, label, lambda k=key: self.show_tab(k), width=width, height=36, bg=BG)
-            btn.pack(side="left", padx=(0, 6))
+            btn.pack(side="left", padx=(0, sc(6)))
             self.tab_buttons[key] = btn
-        tk.Label(tabbar, text="显示设置自动保存 · 运动记录自动生成报告 · 接收设置需保存", font=W.ui_font(8), fg=DIM, bg=BG).pack(side="right", pady=(9, 0))
+        tk.Label(tabbar, text="显示设置自动保存 · 运动记录自动生成报告 · 接收设置需保存", font=W.ui_font(8), fg=DIM, bg=BG).pack(side="right", pady=(sc(9), 0))
 
         self.tab_host = tk.Frame(right, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         self.tab_host.grid(row=1, column=0, sticky="nsew")
@@ -1713,7 +1736,7 @@ class PulseCastApp(tk.Tk):
         self.display_panel = DisplayPanel(self.tab_host, self)
         self.workout_panel = WorkoutPanel(self.tab_host, self)
         self.log_panel = LogPanel(right, self)
-        self.log_panel.grid(row=2, column=0, sticky="ew", pady=(12, 0))
+        self.log_panel.grid(row=2, column=0, sticky="ew", pady=(sc(12), 0))
 
     def show_tab(self, name: str) -> None:
         if self._tab == name:

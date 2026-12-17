@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import tempfile
 import time
@@ -17,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from pulsecast import paths as paths_mod
+from pulsecast import widgets as widgets_mod
 from pulsecast.chart import gap_limit, smooth_path, smooth_steps, split_segments
 from pulsecast.config import APP_DEFAULTS, ConfigManager, normalize_mac, validate_receiver, validate_server
 from pulsecast.controller import PulseController
@@ -1043,6 +1045,37 @@ class ControllerTests(unittest.TestCase):
         # 重新读取配置（模拟重启）仍保留个人参数与主题
         self.assertEqual(pc.cm.get()["appearance"]["theme"], "system")
         self.assertEqual(pc.cm.get()["workout"]["profile"]["height_cm"], 180)
+
+
+class DpiScaleTests(unittest.TestCase):
+    def test_detect_scale_env_override_and_fallback(self) -> None:
+        with mock.patch.dict(os.environ, {"PULSECAST_UI_SCALE": "1.5"}):
+            self.assertEqual(widgets_mod._detect_ui_scale(), 1.5)
+        with mock.patch.dict(os.environ, {"PULSECAST_UI_SCALE": "9"}):
+            self.assertEqual(widgets_mod._detect_ui_scale(), 3.0)
+        with mock.patch.dict(os.environ, {"PULSECAST_UI_SCALE": "abc"}):
+            with mock.patch.object(widgets_mod, "system_dpi", return_value=120):
+                self.assertEqual(widgets_mod._detect_ui_scale(), 1.25)
+        with mock.patch.dict(os.environ, {"PULSECAST_UI_SCALE": ""}):
+            with mock.patch.object(widgets_mod, "system_dpi", return_value=0):
+                self.assertEqual(widgets_mod._detect_ui_scale(), 1.0)
+
+    def test_sc_helpers_follow_ui_scale(self) -> None:
+        with mock.patch.object(widgets_mod, "UI_SCALE", 1.25):
+            self.assertEqual(widgets_mod.sc(36), 45)
+            self.assertEqual(widgets_mod.sc(204), 255)
+            self.assertEqual(widgets_mod.sc(1), 1)
+            self.assertEqual(widgets_mod.sc(0), 0)
+            self.assertAlmostEqual(widgets_mod.scf(2.5), 3.125)
+        with mock.patch.object(widgets_mod, "UI_SCALE", 1.5):
+            self.assertEqual(widgets_mod.sc(30), 45)
+            self.assertAlmostEqual(widgets_mod.scf(2.2), 3.3)
+
+    def test_dpi_module_smoke(self) -> None:
+        from pulsecast import dpi
+
+        self.assertIsInstance(dpi.enable_dpi_awareness(), bool)
+        self.assertGreaterEqual(dpi.system_dpi(), 0)
 
 
 if __name__ == "__main__":

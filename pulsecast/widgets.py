@@ -7,10 +7,45 @@
 
 from __future__ import annotations
 
+import os
+import sys
 import tkinter as tk
 import tkinter.font as tkfont
 import tkinter.ttk as ttk
 from typing import Any, Callable, Iterable, Sequence
+
+from .dpi import enable_dpi_awareness, system_dpi
+
+
+def _detect_ui_scale() -> float:
+    """当前界面缩放系数：可用环境变量 PULSECAST_UI_SCALE 覆盖（测试/调试用）。"""
+    raw = os.environ.get("PULSECAST_UI_SCALE", "").strip()
+    if raw:
+        try:
+            value = float(raw)
+            if value > 0:
+                return max(1.0, min(3.0, round(value, 4)))
+        except ValueError:
+            pass
+    dpi = system_dpi()
+    if dpi:
+        return round(max(1.0, min(3.0, dpi / 96.0)), 4)
+    return 1.0
+
+
+# 在读取 DPI 之前先声明进程 DPI 感知，保证 125% / 150% 等缩放下不再被系统位图放大
+enable_dpi_awareness()
+UI_SCALE = _detect_ui_scale()
+
+
+def sc(value: float) -> int:
+    """把 96 DPI 逻辑像素换算为当前缩放下的物理像素（整数，保证清晰对齐）。"""
+    return int(round(value * UI_SCALE))
+
+
+def scf(value: float) -> float:
+    """同 sc，但返回浮点数（用于圆弧半径、线宽等）。"""
+    return round(value * UI_SCALE, 3)
 
 # --------------------------------------------------------------------------- 调色板
 # 深色保持原控制台配色；亮色为新增的浅色主题，所有 token 在 set_palette 时
@@ -450,7 +485,7 @@ def setup_styles(root: tk.Misc) -> None:
     style.configure(
         "Pulse.Vertical.TScrollbar",
         troughcolor=CARD, background=SCROLL_THUMB, darkcolor=SCROLL_THUMB, lightcolor=SCROLL_THUMB,
-        bordercolor=CARD, arrowcolor=CARD, relief="flat", width=8, gripcount=0,
+        bordercolor=CARD, arrowcolor=CARD, relief="flat", width=sc(8), gripcount=0,
     )
     style.map(
         "Pulse.Vertical.TScrollbar",
@@ -459,7 +494,7 @@ def setup_styles(root: tk.Misc) -> None:
     style.configure(
         "Pulse.Treeview",
         background=FIELD_BG, fieldbackground=FIELD_BG, foreground=TREE_TEXT,
-        borderwidth=0, relief="flat", rowheight=26, font=ui_font(9),
+        borderwidth=0, relief="flat", rowheight=sc(26), font=ui_font(9),
     )
     style.map(
         "Pulse.Treeview",
@@ -469,7 +504,7 @@ def setup_styles(root: tk.Misc) -> None:
     style.configure(
         "Pulse.Treeview.Heading",
         background=TREE_HEAD_BG, foreground=TREE_HEAD_FG, relief="flat", borderwidth=0,
-        font=ui_font(8, "bold"), padding=(6, 5),
+        font=ui_font(8, "bold"), padding=(sc(6), sc(5)),
     )
     style.map("Pulse.Treeview.Heading", background=[("active", TREE_HEAD_ACTIVE_BG)])
     try:
@@ -600,7 +635,7 @@ class RoundedButton(tk.Canvas):
         self._bg = bg or str(master.cget("bg"))
         self._font = font or ui_font(10, "bold")
         self._auto_width = width is None
-        self._padx = padx
+        self._padx = sc(padx)
         self._text = text
         self._command = command
         self._state = "normal"
@@ -608,11 +643,14 @@ class RoundedButton(tk.Canvas):
         self._pressed = False
         self._kind = kind
         self._selected = False
+        height = sc(height)
         if width is None:
             f = tkfont.Font(font=self._font)
-            width = f.measure(text) + padx * 2 + 6
+            width = f.measure(text) + self._padx * 2 + sc(6)
+        else:
+            width = sc(width)
         self._height = height
-        self._radius = radius if radius is not None else min(12, height // 2)
+        self._radius = sc(radius) if radius is not None else min(sc(12), height // 2)
         super().__init__(master, width=width, height=height, bg=self._bg, highlightthickness=0, bd=0, cursor="hand2", **kw)
         self._colors = dict(_BUTTON_KINDS.get(kind, _BUTTON_KINDS["primary"]))
         self._apply_kind_colors()
@@ -654,7 +692,7 @@ class RoundedButton(tk.Canvas):
             round_rect(self, 1, 1, w - 1, h - 1, self._radius, fill=fill, outline=outline or fill, width=1)
             if self._kind in ("primary", "success", "danger"):
                 # 顶部微弱高光
-                round_rect(self, 3, 2, w - 3, h * 0.5, self._radius * 0.6, fill=lighten(fill, 0.10), outline="")
+                round_rect(self, sc(3), sc(2), w - sc(3), h * 0.5, self._radius * 0.6, fill=lighten(fill, 0.10), outline="")
         elif outline:
             round_rect(self, 1, 1, w - 1, h - 1, self._radius, fill=fill, outline=outline, width=1)
         self.create_text(w / 2, h / 2 + 0.5, text=self._text, fill=fg, font=self._font)
@@ -701,7 +739,7 @@ class RoundedButton(tk.Canvas):
             self._apply_kind_colors()
         if self._auto_width:
             f = tkfont.Font(font=self._font)
-            new_w = f.measure(text) + self._padx * 2 + 6
+            new_w = f.measure(text) + self._padx * 2 + sc(6)
             if new_w != int(self.winfo_reqwidth()):
                 self.configure(width=new_w)
         self._draw()
@@ -733,7 +771,7 @@ class ToggleSwitch(tk.Canvas):
         on_color: str | None = None,
     ):
         self._bg = bg or str(master.cget("bg"))
-        super().__init__(master, width=44, height=24, bg=self._bg, highlightthickness=0, bd=0, cursor="hand2")
+        super().__init__(master, width=sc(44), height=sc(24), bg=self._bg, highlightthickness=0, bd=0, cursor="hand2")
         self.var = tk.BooleanVar(master=self, value=bool(value))
         self._command = command
         self._on_color = on_color or RED
@@ -751,11 +789,11 @@ class ToggleSwitch(tk.Canvas):
         self.delete("all")
         on = bool(self.var.get())
         track = self._on_color if on else (SWITCH_OFF_HOVER if self._hover else SWITCH_OFF)
-        round_rect(self, 2, 3, 42, 21, 9, fill=track, outline=track)
-        cx = 32 if on else 12
-        self.create_oval(cx - 7, 5, cx + 7, 19, fill="#FFFFFF", outline="")
+        round_rect(self, sc(2), sc(3), sc(42), sc(21), sc(9), fill=track, outline=track)
+        cx = sc(32) if on else sc(12)
+        self.create_oval(cx - sc(7), sc(5), cx + sc(7), sc(19), fill="#FFFFFF", outline="")
         if on:
-            self.create_oval(cx - 2, 10, cx + 2, 14, fill=darken(self._on_color, 0.05), outline="")
+            self.create_oval(cx - sc(2), sc(10), cx + sc(2), sc(14), fill=darken(self._on_color, 0.05), outline="")
 
     def _toggle(self, _e: Any = None) -> None:
         self.var.set(not self.var.get())
@@ -787,7 +825,7 @@ class RoundSlider(tk.Canvas):
         disabled_color: str | None = None,
     ):
         self._bg = bg or str(master.cget("bg"))
-        super().__init__(master, width=width, height=height, bg=self._bg, highlightthickness=0, bd=0, cursor="hand2")
+        super().__init__(master, width=sc(width), height=sc(height), bg=self._bg, highlightthickness=0, bd=0, cursor="hand2")
         self._from = int(from_)
         self._to = int(to)
         self._value = int(max(from_, min(to, int(value))))
@@ -817,24 +855,26 @@ class RoundSlider(tk.Canvas):
         h = int(self.winfo_reqheight())
         if w <= 2:
             w = int(self.winfo_reqwidth())
-        left, right, cy = 9, w - 9, h / 2
-        round_rect(self, left, cy - 2.5, right, cy + 2.5, 2.5, fill=TRACK_SOFT, outline="")
+        half = scf(2.5)
+        left, right, cy = sc(9), w - sc(9), h / 2
+        round_rect(self, left, cy - half, right, cy + half, scf(2.5), fill=TRACK_SOFT, outline="")
         frac = (self._value - self._from) / max(1, self._to - self._from)
         kx = left + (right - left) * frac
         color = self._disabled_color if self._disabled else self._accent
-        if kx > left + 1:
-            round_rect(self, left, cy - 2.5, kx, cy + 2.5, 2.5, fill=color, outline="")
-        r = 7.5 if (self._hover and not self._disabled) else 6.5
+        if kx > left + sc(1):
+            round_rect(self, left, cy - half, kx, cy + half, scf(2.5), fill=color, outline="")
+        r = scf(7.5) if (self._hover and not self._disabled) else scf(6.5)
         knob_fill = SLIDER_KNOB_OFF if self._disabled else "#FFFFFF"
-        self.create_oval(kx - r, cy - r, kx + r, cy + r, fill=knob_fill, outline=color, width=3)
+        self.create_oval(kx - r, cy - r, kx + r, cy + r, fill=knob_fill, outline=color, width=max(2, sc(3)))
         if not self._disabled:
-            self.create_oval(kx - 2.2, cy - 2.2, kx + 2.2, cy + 2.2, fill=color, outline="")
+            dot = scf(2.2)
+            self.create_oval(kx - dot, cy - dot, kx + dot, cy + dot, fill=color, outline="")
 
     def _set_from_x(self, x: float, invoke: bool = True) -> None:
         if self._disabled:
             return
         w = max(self.winfo_width(), int(self.winfo_reqwidth()))
-        left, right = 9, w - 9
+        left, right = sc(9), w - sc(9)
         frac = max(0.0, min(1.0, (x - left) / max(1, right - left)))
         val = int(round(self._from + frac * (self._to - self._from)))
         if val != self._value:
@@ -882,7 +922,7 @@ class SegmentedControl(tk.Canvas):
         width: int = 280,
     ):
         self._bg = bg or str(master.cget("bg"))
-        super().__init__(master, width=width, height=height, bg=self._bg, highlightthickness=0, bd=0, cursor="hand2")
+        super().__init__(master, width=sc(width), height=sc(height), bg=self._bg, highlightthickness=0, bd=0, cursor="hand2")
         self.options = list(options)
         self.value = value
         self._command = command
@@ -898,7 +938,7 @@ class SegmentedControl(tk.Canvas):
 
     def _seg_geom(self) -> tuple[float, float, float]:
         w = max(self.winfo_width(), int(self.winfo_reqwidth()))
-        pad = 3.0
+        pad = scf(3.0)
         seg = (w - pad * 2) / max(1, len(self.options))
         return pad, seg, w
 
@@ -908,18 +948,18 @@ class SegmentedControl(tk.Canvas):
             return
         h = int(self.winfo_reqheight())
         pad, seg, w = self._seg_geom()
-        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 10, fill=SEG_BG, outline=SEG_OUTLINE, width=1)
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, sc(10), fill=SEG_BG, outline=SEG_OUTLINE, width=1)
         for i, (val, label) in enumerate(self.options):
             x1 = pad + i * seg
             x2 = x1 + seg
             active = val == self.value
             if active:
                 fill = SEG_DISABLED if self._disabled else self._accent
-                round_rect(self, x1 + 1, pad + 1, x2 - 1, h - pad - 1, 8, fill=fill, outline=fill)
+                round_rect(self, x1 + sc(1), pad + sc(1), x2 - sc(1), h - pad - sc(1), sc(8), fill=fill, outline=fill)
                 fg = "#FFFFFF"
             else:
                 if self._hover_idx == i and not self._disabled:
-                    round_rect(self, x1 + 1, pad + 1, x2 - 1, h - pad - 1, 8, fill=SEG_HOVER, outline="")
+                    round_rect(self, x1 + sc(1), pad + sc(1), x2 - sc(1), h - pad - sc(1), sc(8), fill=SEG_HOVER, outline="")
                 fg = SEG_DISABLED_FG if self._disabled else SEG_FG
             self.create_text((x1 + x2) / 2, h / 2 + 0.5, text=label, fill=fg, font=self._font)
 
@@ -927,7 +967,7 @@ class SegmentedControl(tk.Canvas):
         if self._disabled:
             return
         _pad, seg, _w = self._seg_geom()
-        idx = int((e.x - 3.0) // max(1.0, seg))
+        idx = int((e.x - _pad) // max(1.0, seg))
         idx = max(0, min(len(self.options) - 1, idx))
         val = self.options[idx][0]
         if val != self.value:
@@ -938,7 +978,7 @@ class SegmentedControl(tk.Canvas):
 
     def _motion(self, e: Any) -> None:
         _pad, seg, _w = self._seg_geom()
-        idx = int((e.x - 3.0) // max(1.0, seg))
+        idx = int((e.x - _pad) // max(1.0, seg))
         idx = max(0, min(len(self.options) - 1, idx))
         if idx != self._hover_idx:
             self._hover_idx = idx
@@ -973,6 +1013,7 @@ class ChoiceTile(tk.Canvas):
         accent: str | None = None,
     ):
         self._bg = bg or str(master.cget("bg"))
+        width, height = sc(width), sc(height)
         super().__init__(master, width=width, height=height, bg=self._bg, highlightthickness=0, bd=0, cursor="hand2")
         self._title = title
         self._subtitle = subtitle
@@ -997,9 +1038,9 @@ class ChoiceTile(tk.Canvas):
             fill, outline, title_fg, sub_fg = TILE_HOVER_BG, TILE_HOVER_OUTLINE, TILE_HOVER_TITLE, TILE_HOVER_SUB
         else:
             fill, outline, title_fg, sub_fg = TILE_BG, TILE_OUTLINE, TILE_TITLE, TILE_SUB
-        round_rect(self, 1, 1, w - 1, h - 1, 11, fill=fill, outline=outline, width=1.4 if self._selected else 1)
-        self.create_text(w / 2, h / 2 - 8, text=self._title, fill=title_fg, font=ui_font(9, "bold"))
-        self.create_text(w / 2, h / 2 + 10, text=self._subtitle, fill=sub_fg, font=ui_font(7))
+        round_rect(self, 1, 1, w - 1, h - 1, sc(11), fill=fill, outline=outline, width=1.4 if self._selected else 1)
+        self.create_text(w / 2, h / 2 - sc(8), text=self._title, fill=title_fg, font=ui_font(9, "bold"))
+        self.create_text(w / 2, h / 2 + sc(10), text=self._subtitle, fill=sub_fg, font=ui_font(7))
 
     def _click(self, _e: Any) -> None:
         if self._command:
@@ -1026,7 +1067,8 @@ class StatusPill(tk.Canvas):
     def __init__(self, master: tk.Misc, text: str = "", color: str | None = None, bg: str | None = None, height: int = 30):
         color = color or MUTED
         bg = bg or BG
-        super().__init__(master, width=120, height=height, bg=bg, highlightthickness=0, bd=0)
+        height = sc(height)
+        super().__init__(master, width=sc(120), height=height, bg=bg, highlightthickness=0, bd=0)
         self._text = text
         self._color = color
         self._height = height
@@ -1038,13 +1080,13 @@ class StatusPill(tk.Canvas):
             self._color = color
         self._text = text
         f = tkfont.Font(font=self._font)
-        w = 12 + 8 + 7 + f.measure(text) + 13
+        w = sc(12) + sc(8) + sc(7) + f.measure(text) + sc(13)
         self.configure(width=w)
         self.delete("all")
         h = self._height
         round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=PILL_UI_BG, outline=PILL_UI_OUTLINE, width=1)
-        self.create_oval(11, h / 2 - 3.5, 18, h / 2 + 3.5, fill=self._color, outline="")
-        self.create_text(25, h / 2 + 0.5, text=text, anchor="w", fill=PILL_UI_TEXT, font=self._font)
+        self.create_oval(sc(11), h / 2 - scf(3.5), sc(18), h / 2 + scf(3.5), fill=self._color, outline="")
+        self.create_text(sc(25), h / 2 + 0.5, text=text, anchor="w", fill=PILL_UI_TEXT, font=self._font)
 
 
 # --------------------------------------------------------------------------- 预设配色卡片
@@ -1062,6 +1104,7 @@ class PresetCard(tk.Canvas):
     ):
         self._bg = bg or CARD_SUB
         self._colors = list(colors)
+        width, height = sc(width), sc(height)
         super().__init__(master, width=width, height=height, bg=self._bg, highlightthickness=0, bd=0, cursor="hand2")
         self.preset_id = preset_id
         self._label = label
@@ -1077,7 +1120,7 @@ class PresetCard(tk.Canvas):
         self._draw()
 
     def _make_art(self) -> None:
-        self._img = gradient_image(self._cw - 12, 30, self._colors, radius=8, horizontal=True)
+        self._img = gradient_image(self._cw - sc(12), sc(30), self._colors, radius=sc(8), horizontal=True)
 
     def _hover_set(self, v: bool) -> None:
         self._hover = v
@@ -1092,14 +1135,14 @@ class PresetCard(tk.Canvas):
             fill, outline, label_fg = PRESET_HOVER_BG, PRESET_HOVER_OUTLINE, PRESET_LABEL
         else:
             fill, outline, label_fg = PRESET_BG, PRESET_OUTLINE, PRESET_LABEL
-        round_rect(self, 1, 1, w - 1, h - 1, 11, fill=fill, outline=outline, width=1.5 if self._selected else 1)
+        round_rect(self, 1, 1, w - 1, h - 1, sc(11), fill=fill, outline=outline, width=1.5 if self._selected else 1)
         if self._img is not None:
-            self.create_image(6, 7, image=self._img, anchor="nw")
+            self.create_image(sc(6), sc(7), image=self._img, anchor="nw")
         else:
-            round_rect(self, 6, 7, w - 6, 37, 8, fill=self._colors[0], outline="")
+            round_rect(self, sc(6), sc(7), w - sc(6), sc(37), sc(8), fill=self._colors[0], outline="")
         # 强调色小点
-        self.create_oval(w - 17, 11, w - 11, 17, fill=self._colors[2], outline="#FFFFFF")
-        self.create_text(w / 2, h - 13, text=self._label, fill=label_fg, font=ui_font(8, "bold" if self._selected else "normal"))
+        self.create_oval(w - sc(17), sc(11), w - sc(11), sc(17), fill=self._colors[2], outline="#FFFFFF")
+        self.create_text(w / 2, h - sc(13), text=self._label, fill=label_fg, font=ui_font(8, "bold" if self._selected else "normal"))
 
     def set_selected(self, selected: bool) -> None:
         self._selected = bool(selected)
@@ -1113,6 +1156,7 @@ class PresetCard(tk.Canvas):
 class TabButton(tk.Canvas):
     def __init__(self, master: tk.Misc, text: str, command: Callable[[], None], width: int = 116, height: int = 36, bg: str | None = None):
         bg = bg or BG
+        width, height = sc(width), sc(height)
         super().__init__(master, width=width, height=height, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self._text = text
         self._command = command
@@ -1132,14 +1176,14 @@ class TabButton(tk.Canvas):
         self.delete("all")
         w, h = self._cw, self._ch
         if self._selected:
-            round_rect(self, 1, 1, w - 1, h - 1, 11, fill=TAB_SELECTED_BG, outline=TAB_SELECTED_OUTLINE, width=1)
-            self.create_oval(13, h / 2 - 3, 19, h / 2 + 3, fill=RED, outline="")
-            self.create_text(25, h / 2 + 0.5, anchor="w", text=self._text, fill=TAB_SELECTED_FG, font=ui_font(9, "bold"))
+            round_rect(self, 1, 1, w - 1, h - 1, sc(11), fill=TAB_SELECTED_BG, outline=TAB_SELECTED_OUTLINE, width=1)
+            self.create_oval(sc(13), h / 2 - sc(3), sc(19), h / 2 + sc(3), fill=RED, outline="")
+            self.create_text(sc(25), h / 2 + 0.5, anchor="w", text=self._text, fill=TAB_SELECTED_FG, font=ui_font(9, "bold"))
         else:
             if self._hover:
-                round_rect(self, 1, 1, w - 1, h - 1, 11, fill=TAB_HOVER_BG, outline="")
-            self.create_oval(13, h / 2 - 2.5, 18, h / 2 + 2.5, fill=TAB_DOT_IDLE, outline="")
-            self.create_text(25, h / 2 + 0.5, anchor="w", text=self._text, fill=TAB_TEXT_IDLE, font=ui_font(9))
+                round_rect(self, 1, 1, w - 1, h - 1, sc(11), fill=TAB_HOVER_BG, outline="")
+            self.create_oval(sc(13), h / 2 - scf(2.5), sc(18), h / 2 + scf(2.5), fill=TAB_DOT_IDLE, outline="")
+            self.create_text(sc(25), h / 2 + 0.5, anchor="w", text=self._text, fill=TAB_TEXT_IDLE, font=ui_font(9))
 
     def set_selected(self, selected: bool) -> None:
         self._selected = bool(selected)
@@ -1156,7 +1200,7 @@ class ScrollFrame(tk.Frame):
         self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview, style="Pulse.Vertical.TScrollbar")
         self.canvas.configure(yscrollcommand=self.vsb.set)
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.vsb.pack(side="right", fill="y", padx=(5, 0))
+        self.vsb.pack(side="right", fill="y", padx=(sc(5), 0))
         self.inner = tk.Frame(self.canvas, bg=bg)
         self._cwin = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", self._on_inner)
@@ -1182,7 +1226,7 @@ class ScrollFrame(tk.Frame):
             self.canvas.yview_moveto(0)
         else:
             if not self.vsb.winfo_ismapped():
-                self.vsb.pack(side="right", fill="y", padx=(5, 0))
+                self.vsb.pack(side="right", fill="y", padx=(sc(5), 0))
             first, last = self.canvas.yview()
             self.vsb.set(first, last)
 
