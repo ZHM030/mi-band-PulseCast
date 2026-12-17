@@ -1,0 +1,43 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- 构建产物（由 packaging/build.py 生成；发布时上传到 Releases）----
+build/
+dist/
+Output/
+*.exe
+*.zip
+
+# ---- 本地运行数据（含个人配置/端口/运动记录，不提交）----
+pulsecast_config.json
+workout_history.json
+mac.txt
+heartrate.txt
+HRCounter.json
+
+# ---- 旧版遗留工具（仅本机保留，不进入代码仓库）----
+/miband-heart-rate.exe
+/TXT.TO.HRCounter.exe
+/miband4-heartrate.py
+/run.bat
+/HRCounter.json
+/HRCounter-*.zip
+
+# ---- 媒体与临时产物（宣传片等放 Release 附件）----
+promo/
+*.miora
+*.log
+*.tmp
+tests/_vis/
+tests/_promo/
+
+# ---- 编辑器 / 系统 ----
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
+.workbuddy/

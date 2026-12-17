@@ -1,0 +1,597 @@
+"""桌面图形控制台自动化冒烟测试：真实 Tk 事件循环下的状态同步与控件联动。
+
+运行方式（需要可用的桌面会话，Python 3.11）：
+    python -m unittest tests.test_gui -v
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import tempfile
+import time
+import tkinter as tk
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from pulsecast import gui as gui_mod
+from pulsecast import widgets as widgets_mod
+from pulsecast.config import ConfigManager
+from pulsecast.controller import PulseController
+from pulsecast.themes import DISPLAY_DEFAULTS, PRESETS
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def pump(app: tk.Tk, seconds: float) -> None:
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            app.update()
+        except tk.TclError:
+            break
+        time.sleep(0.02)
+
+
+class GuiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg_path = Path(self.tmp.name) / "pulsecast_config.json"
+        self.http_port = free_port()
+        self.feed_port = free_port()
+        self.cfg_path.write_text(json.dumps({
+            "receiver": {"mac": "", "demo_mode": True, "stale_seconds": 5},
+            "server": {"host": "127.0.0.1", "port": self.http_port, "feed_enabled": True, "feed_port": self.feed_port},
+        }), encoding="utf-8")
+        self.ctrl = PulseController(base_dir=ROOT, config_path=self.cfg_path)
+        self.patcher = mock.patch.object(gui_mod, "PulseController", return_value=self.ctrl)
+        self.patcher.start()
+        self.app = gui_mod.PulseCastApp()
+        # 等待自动启动 + 首条演示数据
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            pump(self.app, 0.1)
+            if self.ctrl.snapshot()["live"]:
+                break
+        pump(self.app, 0.2)
+        self.assertTrue(self.ctrl.snapshot()["live"], "演示数据未在预期时间内到达")
+
+    def tearDown(self) -> None:
+        try:
+            self.app.on_close()
+        except Exception:
+            pass
+        try:
+            self.patcher.stop()
+        finally:
+            try:
+                self.ctrl.shutdown()
+            except Exception:
+                pass
+            self.tmp.cleanup()
+
+    def test_auto_start_and_status_cards(self) -> None:
+        snap = self.ctrl.snapshot()
+        self.assertTrue(snap["running"])
+        self.assertTrue(snap["server"]["httpRunning"])
+        self.assertTrue(snap["server"]["feedRunning"])
+        self.assertEqual(self.app._last_snap["bpm"], snap["bpm"])
+        # 顶栏按钮运行中应为“停止服务”
+        run_btn = self.app.btn_run
+        self.assertTrue(run_btn.is_enabled())
+        # 日志面板已写入启动与接收日志
+        logs = self.ctrl.state.get_logs()
+        self.assertTrue(any("PulseCast 已启动" in item["message"] for item in logs))
+        self.assertTrue(any("收到首个心率" in item["message"] for item in logs))
+        # 接收面板显示当前端口
+        self.assertEqual(self.app.receiver_panel.port_var.get(), str(self.http_port))
+
+    def test_heart_card_live_chart(self) -> None:
+        card = self.app.heart_card
+        # 演示模式每秒推送一次，等待累积多个采样点
+        pump(self.app, 2.4)
+        snap = self.ctrl.snapshot()
+        hist_vals = [item[1] for item in snap["history"]]
+        self.assertGreaterEqual(len(hist_vals), 2)
+        pts, _t_now = card._chart_points(time.time())
+        self.assertGreaterEqual(len(pts), 2)
+        self.assertTrue(all(v in hist_vals for _, v in pts))
+        # 图中已绘制最新数值胶囊（如“79 BPM”）与时间/心率刻度
+        texts = [
+            card.canvas.itemcget(i, "text")
+            for i in card.canvas.find_all()
+            if card.canvas.type(i) == "text"
+        ]
+        self.assertTrue(any(re.match(r"^\d+ BPM$", t) for t in texts), texts)
+        self.assertTrue(any(re.match(r"^\d{2}:\d{2}:\d{2}$", t) for t in texts), texts)
+        # 采样点已通过平滑曲线连成折线（每个子段包含多个插值坐标）
+        curve_lines = [
+            card.canvas.coords(i)
+            for i in card.canvas.find_all()
+            if card.canvas.type(i) == "line" and len(card.canvas.coords(i)) >= 18
+        ]
+        self.assertTrue(curve_lines, "实时曲线缺少平滑连接线段")
+
+        # 停止服务后清空采样，折线图回到空态提示
+        self.app.toggle_run()
+        pump(self.app, 0.6)
+        pts, _t_now = card._chart_points(time.time())
+        self.assertEqual(pts, [])
+        self.assertEqual(card._empty_chart_text(self.ctrl.snapshot()), "接收已停止 · 等待心率数据")
+        texts = [
+            card.canvas.itemcget(i, "text")
+            for i in card.canvas.find_all()
+            if card.canvas.type(i) == "text"
+        ]
+        self.assertIn("接收已停止 · 等待心率数据", texts)
+
+        # 信号中断（异常态）：保留曲线与最新数值，同时标注状态
+        now = time.time()
+        card.update_state({
+            "bpm": 94, "live": False, "stale": True, "demo": False,
+            "receiver": {"state": "stale", "message": "信号中断"},
+            "serverTime": now, "historyWindow": 60,
+            "history": [[now - 20, 88], [now - 10, 91], [now - 1, 94]],
+            "stats": {"count": 3, "max": 94, "min": 88, "avg": 91.0},
+        })
+        texts = [
+            card.canvas.itemcget(i, "text")
+            for i in card.canvas.find_all()
+            if card.canvas.type(i) == "text"
+        ]
+        self.assertIn("信号中断", texts)
+        self.assertIn("94 BPM", texts)
+        self.assertEqual(card._empty_chart_text(card._snap), "信号中断 · 等待心率恢复")
+        # 稀疏采样（约 10 秒一包）同样应连成平滑折线，而不是只剩孤立点
+        stale_lines = [
+            card.canvas.coords(i)
+            for i in card.canvas.find_all()
+            if card.canvas.type(i) == "line" and len(card.canvas.coords(i)) >= 18
+        ]
+        self.assertTrue(stale_lines, "稀疏采样未连接成平滑折线")
+
+    def test_display_sync_gui_and_external(self) -> None:
+        panel = self.app.display_panel
+        self.assertEqual(panel.display, self.ctrl.config()["display"])
+        self.assertTrue(panel.preset_cards["crimson"].is_selected())
+
+        # 1) GUI 点击预设 -> 后端落盘 + 选中态刷新（此前 bug：面板被空快照重置回默认）
+        self.app.apply_preset("aurora")
+        pump(self.app, 0.5)
+        self.assertEqual(self.ctrl.config()["display"]["preset"], "aurora")
+        self.assertEqual(ConfigManager(self.cfg_path).get_display()["preset"], "aurora")
+        self.assertEqual(panel.display["preset"], "aurora")
+        self.assertTrue(panel.preset_cards["aurora"].is_selected())
+        self.assertFalse(panel.preset_cards["crimson"].is_selected())
+
+        # 2) 页面编辑器侧（外部）修改 -> 桌面 GUI 自动同步
+        self.ctrl.update_display({"layout": "ring", "fontScale": 120})
+        pump(self.app, 0.6)
+        self.assertEqual(panel.display["layout"], "ring")
+        self.assertEqual(panel.display["fontScale"], 120)
+        self.assertTrue(panel.layout_tiles["ring"].is_selected())
+        self.assertFalse(panel.layout_tiles["glass"].is_selected())
+        self.assertEqual(panel.sliders["fontScale"].get(), 120)
+
+        # 3) 面板控件回调 -> 防抖保存并反映到后端
+        panel._on_toggle("showWave", False)
+        panel._on_layout_click("ecg")
+        panel._on_slider("glow", 80)
+        pump(self.app, 0.5)
+        saved = self.ctrl.config()["display"]
+        self.assertFalse(saved["showWave"])
+        self.assertEqual(saved["layout"], "ecg")
+        self.assertEqual(saved["glow"], 80)
+        self.assertFalse(panel.toggles["showWave"].get())
+        self.assertTrue(panel.layout_tiles["ecg"].is_selected())
+
+        # 4) 自定义颜色 -> 预设标记为 custom，外部改色 -> 卡片取消选中
+        panel._apply_color("primary", "#12AB34")
+        pump(self.app, 0.5)
+        self.assertEqual(self.ctrl.config()["display"]["primary"], "#12AB34")
+        self.assertEqual(self.ctrl.config()["display"]["preset"], "custom")
+        self.assertFalse(any(card.is_selected() for card in panel.preset_cards.values()))
+
+        # 5) 把颜色改回 aurora 配色 -> 自动识别回预设
+        panel._apply_color("primary", PRESETS["aurora"]["primary"])
+        pump(self.app, 0.5)
+        self.assertEqual(self.ctrl.config()["display"]["preset"], "aurora")
+        self.assertTrue(panel.preset_cards["aurora"].is_selected())
+
+        # 6) 恢复默认
+        self.app.reset_display()
+        pump(self.app, 0.4)
+        self.assertEqual(self.ctrl.config()["display"], DISPLAY_DEFAULTS)
+        self.assertEqual(panel.display, DISPLAY_DEFAULTS)
+        self.assertTrue(panel.preset_cards["crimson"].is_selected())
+
+    def test_live_data_toggle_button_and_stale_range(self) -> None:
+        app = self.app
+        panel = app.display_panel
+        # 接收设置：超时滑块上限为 60 秒
+        self.assertEqual(app.receiver_panel.slider_stale._to, 60)
+        self.assertEqual(app.receiver_panel._stale_value, 5)  # 测试配置显式设为 5
+
+        # 顶栏按钮：切换直播页是否展示实时心率数据，并同步到显示设置与日志
+        self.assertTrue(self.ctrl.config()["display"]["showData"])
+        self.assertEqual(app.btn_live._text, "隐藏实时心率")
+        app.toggle_live_data()
+        pump(app, 0.25)
+        self.assertFalse(self.ctrl.config()["display"]["showData"])
+        self.assertFalse(panel.display["showData"])
+        self.assertFalse(panel.toggles["showData"].get())
+        self.assertEqual(app.btn_live._text, "显示实时心率")
+        msgs = [item["message"] for item in self.ctrl.state.get_logs()]
+        self.assertTrue(any("已隐藏实时心率数据" in m for m in msgs), msgs)
+
+        app.toggle_live_data()
+        pump(app, 0.25)
+        self.assertTrue(self.ctrl.config()["display"]["showData"])
+        self.assertTrue(panel.display["showData"])
+        self.assertTrue(panel.toggles["showData"].get())
+        self.assertEqual(app.btn_live._text, "隐藏实时心率")
+        msgs = [item["message"] for item in self.ctrl.state.get_logs()]
+        self.assertTrue(any("已恢复展示实时心率数据" in m for m in msgs), msgs)
+
+    def test_receiver_panel_validation_and_apply(self) -> None:
+        panel = self.app.receiver_panel
+        # 非法端口被拦截，不修改配置
+        panel.port_var.set("80")
+        panel.apply()
+        pump(self.app, 0.2)
+        self.assertIn("页面端口", panel.hint_lbl.cget("text"))
+        self.assertEqual(self.ctrl.config()["server"]["port"], self.http_port)
+
+        # 端口冲突被拦截
+        panel.port_var.set(str(self.http_port))
+        panel.feed_port_var.set(str(self.http_port))
+        panel.apply()
+        pump(self.app, 0.2)
+        self.assertIn("兼容源端口不能与页面端口相同", panel.hint_lbl.cget("text"))
+
+        # 指定 MAC + 关闭演示模式 + 新端口：保存并重启服务
+        new_port = free_port()
+        new_feed = free_port()
+        panel.port_var.set(str(new_port))
+        panel.feed_port_var.set(str(new_feed))
+        panel.sw_manual.set(True)
+        panel._sync_mac_mode()
+        panel._mac_var.set("aa-bb-cc-dd-ee-ff")
+        panel.sw_demo.set(False)
+        panel.apply()
+        pump(self.app, 0.6)
+        self.assertIn("已保存并应用", panel.hint_lbl.cget("text"))
+        cfg = ConfigManager(self.cfg_path).get()
+        self.assertEqual(cfg["server"]["port"], new_port)
+        self.assertEqual(cfg["server"]["feed_port"], new_feed)
+        self.assertEqual(cfg["receiver"]["mac"], "AA:BB:CC:DD:EE:FF")
+        self.assertFalse(cfg["receiver"]["demo_mode"])
+        snap = self.ctrl.snapshot()
+        self.assertEqual(snap["server"]["httpPort"], new_port)
+        self.assertTrue(snap["server"]["httpRunning"])
+        self.assertTrue(snap["server"]["feedRunning"])
+
+        # 停止服务后按钮状态与端口释放
+        self.app.toggle_run()
+        pump(self.app, 0.4)
+        self.assertFalse(self.ctrl.running)
+        self.assertFalse(self.ctrl.snapshot()["server"]["httpRunning"])
+        self.assertFalse(self.app.btn_page.is_enabled())
+
+    def test_workout_panel_stats_report_and_history(self) -> None:
+        app = self.app
+        app.show_tab("workout")
+        pump(app, 0.35)
+        panel = app.workout_panel
+        self.assertEqual(app._tab, "workout")
+        self.assertTrue(panel.setup_view.winfo_ismapped())
+        self.assertTrue(panel.preset_chips["fps"].is_selected())
+
+        # 预设按“游戏 / 运动”分组且可切换选中
+        all_labels = [chip._preset["label"] for chip in panel.preset_chips.values()]
+        self.assertIn("节奏光剑", all_labels)
+        self.assertIn("划船机", all_labels)
+        panel.select_preset("beat_saber")
+        pump(app, 0.15)
+        self.assertTrue(panel.preset_chips["beat_saber"].is_selected())
+        self.assertFalse(panel.preset_chips["fps"].is_selected())
+        self.assertEqual(panel.sel_name_lbl.cget("text"), "节奏光剑")
+
+        # 开始统计：切换到实时卡片与实时报告预览
+        panel.start_selected()
+        pump(app, 1.6)
+        self.assertTrue(self.ctrl.workout.active)
+        self.assertTrue(panel.active_view.winfo_ismapped())
+        self.assertFalse(panel.setup_view.winfo_ismapped())
+        live = self.ctrl.workout.live()
+        self.assertGreater(live.get("liveSec", 0), 0.5)
+        self.assertEqual(panel.active_name_lbl.cget("text"), "节奏光剑")
+        timer_text = panel.timer_lbl.cget("text")
+        self.assertRegex(timer_text, r"^\d{2}:\d{2}:\d{2}$")
+        self.assertEqual(panel.report_view.title_lbl.cget("text"), "节奏光剑")
+        self.assertIn("实时预览", panel.report_view.badge_lbl.cget("text"))
+        self.assertIn("结束统计后生成负荷趋势", panel.report_view.trend_lbl.cget("text"))
+        self.assertNotEqual(panel.live_bpm_lbl.cget("text"), "--")
+        # 统计中不允许切到历史记录
+        panel._on_mode_change("history")
+        self.assertEqual(panel.mode, "stats")
+
+        # 结束：保存历史并显示本次报告
+        panel.stop_active()
+        pump(app, 0.35)
+        self.assertFalse(self.ctrl.workout.active)
+        self.assertTrue(panel.setup_view.winfo_ismapped())
+        history = self.ctrl.workout.history()
+        self.assertEqual(len(history), 1)
+        rec = history[0]
+        rv = panel.report_view
+        self.assertEqual(rv.badge_lbl.cget("text"), "本次报告")
+        self.assertEqual(rv.m_avg.value_lbl.cget("text"), str(rec["avgBpm"]))
+        self.assertEqual(rv.m_cal.value_lbl.cget("text"), str(rec["calories"]))
+        self.assertEqual([row._zone["label"] for row in rv.zone_rows], ["极限", "无氧", "有氧", "燃脂", "热身"])
+        self.assertIsNotNone(rv.chart._report)
+        self.assertIsNotNone(rec["trend"]["text"])
+        self.assertIn("报告已生成", panel.start_hint.cget("text"))
+        self.assertTrue((self.cfg_path.parent / "workout_history.json").exists())
+
+        # 历史记录模式：列表与选中回看
+        panel._on_mode_change("history")
+        pump(app, 0.3)
+        self.assertTrue(panel.history_view.winfo_ismapped())
+        self.assertEqual(len(panel._history_items), 1)
+        self.assertEqual(panel.hist_count_lbl.cget("text"), "共 1 条")
+        item = list(panel._history_items.values())[0]
+        self.assertTrue(item.is_selected())
+        self.assertEqual(rv.badge_lbl.cget("text"), "历史记录")
+        self.assertEqual(rv.title_lbl.cget("text"), "节奏光剑")
+        panel._on_mode_change("stats")
+        pump(app, 0.3)
+        self.assertTrue(panel.setup_view.winfo_ismapped())
+
+        # 无心率数据时结束：不新增历史并给出提示
+        app.toggle_run()  # 停止服务，演示数据源随之中断
+        pump(app, 0.4)
+        panel.start_selected()
+        pump(app, 0.15)
+        self.assertTrue(self.ctrl.workout.active)
+        panel.stop_active()
+        pump(app, 0.3)
+        self.assertFalse(self.ctrl.workout.active)
+        self.assertEqual(len(self.ctrl.workout.history()), 1)
+        self.assertIn("未采集到有效心率", panel.start_hint.cget("text"))
+
+    def test_theme_cycle_light_dark_system(self) -> None:
+        app = self.app
+        dark_bg = widgets_mod.PALETTES["dark"]["BG"]
+        light_bg = widgets_mod.PALETTES["light"]["BG"]
+        light_log_bg = widgets_mod.PALETTES["light"]["LOG_BG"]
+        self.assertEqual(app._theme_mode, "dark")
+        self.assertEqual(app._theme_effective, "dark")
+        self.assertEqual(widgets_mod.CURRENT_THEME, "dark")
+        self.assertEqual(app.btn_theme._text, "主题：深色")
+        self.assertEqual(app.cget("bg").lower(), dark_bg.lower())
+
+        # 深色 -> 亮色：调色板、按钮文字、配置与日志同步，界面重建后仍停留在原页签
+        app.show_tab("workout")
+        pump(app, 0.25)
+        self.assertTrue(app.workout_panel.winfo_ismapped())
+        app.cycle_theme()
+        pump(app, 0.5)
+        self.assertEqual(app._theme_mode, "light")
+        self.assertEqual(app._theme_effective, "light")
+        self.assertEqual(widgets_mod.CURRENT_THEME, "light")
+        self.assertEqual(widgets_mod.BG, light_bg)
+        self.assertEqual(app.btn_theme._text, "主题：亮色")
+        self.assertEqual(app.cget("bg").lower(), light_bg.lower())
+        self.assertEqual(app.log_panel.text.cget("bg").lower(), light_log_bg.lower())
+        self.assertEqual(self.ctrl.config()["appearance"]["theme"], "light")
+        self.assertEqual(ConfigManager(self.cfg_path).get_appearance()["theme"], "light")
+        self.assertEqual(app._tab, "workout")
+        self.assertTrue(app.workout_panel.winfo_ismapped())
+        # 重建后的控件仍可用：日志已回填、按钮已同步
+        self.assertTrue(app.log_panel.get_text())
+        self.assertEqual(app.log_panel.btn_live_log._text, "实时心率日志：关")
+        self.assertTrue(app.workout_panel.btn_profile.winfo_exists())
+        self.assertEqual(app.btn_live._text, "隐藏实时心率")
+        msgs = [item["message"] for item in self.ctrl.state.get_logs()]
+        self.assertTrue(any(m == "界面主题已切换为：亮色" for m in msgs), msgs)
+
+        # 亮色 -> 跟随系统：按系统当前主题决定实际配色
+        app.cycle_theme()
+        pump(app, 0.5)
+        expected = "light" if gui_mod._system_prefers_light() else "dark"
+        self.assertEqual(app._theme_mode, "system")
+        self.assertEqual(app._theme_effective, expected)
+        self.assertEqual(widgets_mod.CURRENT_THEME, expected)
+        self.assertEqual(app.btn_theme._text, "主题：跟随系统")
+        self.assertEqual(ConfigManager(self.cfg_path).get_appearance()["theme"], "system")
+
+        # 跟随系统：模拟系统主题变化后自动切换配色（不重建丢页签）
+        flipped = "dark" if expected == "light" else "light"
+        with mock.patch.object(gui_mod, "_system_prefers_light", return_value=(flipped == "light")):
+            app._last_theme_check = 0.0
+            pump(app, 0.4)
+        self.assertEqual(app._theme_effective, flipped)
+        self.assertEqual(widgets_mod.CURRENT_THEME, flipped)
+        self.assertEqual(app.cget("bg").lower(), widgets_mod.PALETTES[flipped]["BG"].lower())
+        self.assertEqual(app._tab, "workout")
+        # 恢复真实系统主题检测
+        app._last_theme_check = 0.0
+        pump(app, 0.4)
+        self.assertEqual(app._theme_effective, expected)
+        self.assertEqual(widgets_mod.CURRENT_THEME, expected)
+
+        # 跟随系统 -> 深色：回到默认深色主题
+        app.cycle_theme()
+        pump(app, 0.5)
+        self.assertEqual(app._theme_mode, "dark")
+        self.assertEqual(app._theme_effective, "dark")
+        self.assertEqual(widgets_mod.CURRENT_THEME, "dark")
+        self.assertEqual(app.btn_theme._text, "主题：深色")
+        self.assertEqual(app.cget("bg").lower(), dark_bg.lower())
+        self.assertEqual(ConfigManager(self.cfg_path).get_appearance()["theme"], "dark")
+
+    def test_live_log_toggle_button_in_log_panel(self) -> None:
+        app = self.app
+        panel = app.log_panel
+        self.assertEqual(panel.btn_live_log._text, "实时心率日志：关")
+        self.assertFalse(self.ctrl.state.log_live_hr)
+        self.assertFalse(self.ctrl.config()["logging"]["live_hr"])
+        # 默认关闭：演示数据持续到达，但日志面板只保留关键事件，不写入逐条实时心率
+        pump(app, 1.5)
+        self.assertIn("已收到首个心率数据", panel.get_text())
+        self.assertNotIn("实时接收到心率数据", panel.get_text())
+
+        # 点击日志面板内的按钮开启
+        panel._toggle_live_log()
+        pump(app, 0.15)
+        self.assertEqual(panel.btn_live_log._text, "实时心率日志：开")
+        self.assertTrue(self.ctrl.state.log_live_hr)
+        self.assertTrue(self.ctrl.config()["logging"]["live_hr"])
+        deadline = time.time() + 4.0
+        while time.time() < deadline and "实时接收到心率数据" not in panel.get_text():
+            pump(app, 0.1)
+        self.assertIn("实时接收到心率数据", panel.get_text())
+        self.assertIn("实时心率日志已开启", panel.get_text())
+
+        # 再次点击关闭：配置与状态同步关闭，之后不再追加逐条实时心率
+        app.toggle_live_hr_log()
+        pump(app, 0.3)
+        self.assertEqual(panel.btn_live_log._text, "实时心率日志：关")
+        self.assertFalse(self.ctrl.state.log_live_hr)
+        self.assertFalse(self.ctrl.config()["logging"]["live_hr"])
+        count = len([i for i in self.ctrl.state.get_logs() if i["message"].startswith("实时接收到心率数据")])
+        time.sleep(1.3)
+        pump(app, 0.25)
+        after = len([i for i in self.ctrl.state.get_logs() if i["message"].startswith("实时接收到心率数据")])
+        self.assertEqual(after, count)
+        self.assertIn("实时心率日志已关闭", panel.get_text())
+        # 关键事件日志不受开关影响
+        self.assertIn("已收到首个心率数据", panel.get_text())
+
+    def test_workout_profile_dialog_and_label(self) -> None:
+        app = self.app
+        app.show_tab("workout")
+        pump(app, 0.35)
+        panel = app.workout_panel
+        self.assertTrue(panel.btn_profile.winfo_ismapped())
+        self.assertEqual(panel.profile_lbl.cget("text"), "个人参数：170 cm · 65 kg · 30 岁 · 静息 60 BPM")
+
+        dialog = panel.open_profile_dialog()
+        self.assertIsNotNone(dialog)
+        pump(app, 0.2)
+        self.assertTrue(dialog.winfo_exists())
+        self.assertEqual(dialog.preview_lbl.cget("text"), "最大心率 190 BPM · BMI 22.5（正常）")
+        # 对话框已打开时再次点击只复用同一窗口
+        self.assertIs(panel.open_profile_dialog(), dialog)
+
+        # 非法身高：预览提示无效，保存被拦截并显示原因，配置不变
+        dialog._vars["height_cm"].set("300")
+        pump(app, 0.1)
+        self.assertIn("请填写有效", dialog.preview_lbl.cget("text"))
+        dialog._save()
+        pump(app, 0.1)
+        self.assertIn("身高需在 120–230 cm 之间", dialog.error_lbl.cget("text"))
+        self.assertTrue(dialog.winfo_exists())
+        self.assertEqual(self.ctrl.config()["workout"]["profile"]["height_cm"], 170)
+
+        # 空值拦截
+        dialog._vars["weight_kg"].set("")
+        dialog._save()
+        self.assertIn("请填写体重", dialog.error_lbl.cget("text"))
+
+        # 合法参数：实时预览（最大心率、BMI 与分类），保存后落盘、刷新标签并关闭窗口
+        dialog._vars["height_cm"].set("180")
+        dialog._vars["weight_kg"].set("81")
+        dialog._vars["age"].set("20")
+        dialog._vars["rest_hr"].set("55")
+        pump(app, 0.15)
+        self.assertEqual(dialog.preview_lbl.cget("text"), "最大心率 200 BPM · BMI 25.0（超重）")
+        dialog._save()
+        pump(app, 0.4)
+        self.assertFalse(bool(panel.profile_dialog.winfo_exists()))
+        self.assertEqual(
+            self.ctrl.workout.profile, {"age": 20, "height_cm": 180, "weight_kg": 81.0, "rest_hr": 55}
+        )
+        self.assertEqual(self.ctrl.workout.limits["hrmax"], 200)
+        self.assertEqual(ConfigManager(self.cfg_path).get_workout()["profile"]["height_cm"], 180)
+        self.assertEqual(panel.profile_lbl.cget("text"), "个人参数：180 cm · 81 kg · 20 岁 · 静息 55 BPM")
+        self.assertIn("已保存个人参数：180 cm · 81 kg · 20 岁 · 静息 55 BPM", panel.start_hint.cget("text"))
+        self.assertIn("个人参数已更新", app.log_panel.get_text())
+
+        # 关闭后再次打开读取已保存的新值
+        dialog2 = panel.open_profile_dialog()
+        self.assertIsNotNone(dialog2)
+        self.assertIsNot(dialog2, dialog)
+        pump(app, 0.15)
+        self.assertEqual(dialog2._raw_values(), {"height_cm": "180", "weight_kg": "81", "age": "20", "rest_hr": "55"})
+        dialog2._cancel()
+        pump(app, 0.1)
+
+    def test_support_author_button_and_dialog(self) -> None:
+        app = self.app
+        pump(app, 0.25)
+        # 顶栏“支持作者”按钮位于主题切换按钮左侧，样式一致
+        self.assertEqual(app.btn_support._text, "支持作者")
+        self.assertEqual(app.btn_support._kind, app.btn_theme._kind)
+        self.assertLess(app.btn_support.winfo_x(), app.btn_theme.winfo_x())
+        self.assertEqual(app.btn_support.winfo_y(), app.btn_theme.winfo_y())
+        self.assertTrue(app.btn_support.winfo_ismapped())
+        self.assertTrue(app.btn_theme.winfo_ismapped())
+        # 收款码资源存在
+        self.assertTrue(gui_mod.SUPPORT_QR_PATH.endswith(os.path.join("assets", "wechat_pay.png")))
+        self.assertTrue(os.path.isfile(gui_mod.SUPPORT_QR_PATH))
+
+        # 触发按钮命令打开弹窗
+        app.btn_support._command()
+        pump(app, 0.3)
+        dialog = app.support_dialog
+        self.assertIsNotNone(dialog)
+        self.assertTrue(dialog.winfo_exists())
+        self.assertIsInstance(dialog, gui_mod.SupportDialog)
+        self.assertEqual(dialog.title_lbl.cget("text"), "支持作者")
+        self.assertEqual(
+            dialog.body_lbl.cget("text"),
+            "这个软件完全免费，如果它帮助到了你，欢迎使用微信扫码支持作者，金额随意。",
+        )
+        self.assertEqual(dialog.caption_lbl.cget("text"), "微信收款码-打开微信「扫一扫」")
+        self.assertIsNotNone(dialog._qr_image)
+        self.assertEqual((dialog._qr_image.width(), dialog._qr_image.height()), (300, 300))
+        self.assertTrue(bool(dialog.qr_label.cget("image")))
+        self.assertEqual(dialog.btn_close._text, "关闭")
+        # 布局顺序：标题 → 正文 → 收款码 → 说明文字
+        self.assertLess(dialog.title_lbl.winfo_rooty(), dialog.body_lbl.winfo_rooty())
+        self.assertLess(dialog.body_lbl.winfo_rooty(), dialog.qr_label.winfo_rooty())
+        self.assertLess(dialog.qr_label.winfo_rooty(), dialog.caption_lbl.winfo_rooty())
+        self.assertLess(dialog.caption_lbl.winfo_rooty(), dialog.btn_close.winfo_rooty())
+
+        # 已打开时再次点击复用同一弹窗
+        same = app.open_support_dialog()
+        self.assertIs(same, dialog)
+        dialog._close()
+        pump(app, 0.2)
+        self.assertFalse(bool(dialog.winfo_exists()))
+        self.assertTrue(dialog._closed)
+
+        # 关闭后可以重新打开新弹窗
+        dialog2 = app.open_support_dialog()
+        pump(app, 0.25)
+        self.assertIsNot(dialog2, dialog)
+        self.assertTrue(dialog2.winfo_exists())
+        self.assertIsNotNone(dialog2._qr_image)
+        dialog2._close()
+        pump(app, 0.15)
+        self.assertFalse(bool(dialog2.winfo_exists()))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

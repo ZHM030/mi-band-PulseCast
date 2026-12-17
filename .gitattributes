@@ -1,0 +1,3 @@
+# 保持许可证与声明文件逐字节一致（LF），便于 GitHub 正确识别 GPL-3.0
+LICENSE text eol=lf
+THIRD_PARTY_NOTICES.md text eol=lf
