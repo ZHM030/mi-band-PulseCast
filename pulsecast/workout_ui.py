@@ -226,7 +226,12 @@ class ZoneRow(tk.Canvas):
     def _draw(self) -> None:
         self.delete("all")
         w = max(self.winfo_width(), 160)
-        h = self._h
+        # 行高随卡片拉伸（pack expand）；未完成布局时退回请求高度，避免文字与进度条错位
+        try:
+            actual_h = int(self.winfo_height())
+        except tk.TclError:
+            actual_h = 0
+        h = actual_h if actual_h >= self._h else self._h
         z = self._zone
         if not z:
             return
@@ -393,11 +398,14 @@ class WorkoutReportView(tk.Frame):
         tk.Label(zh, text="心率区间", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         tk.Label(zh, text="占比 · 时长", font=W.ui_font(7), fg=DIM, bg=CARD_SUB).pack(side="right", pady=(sc(2), 0))
         zbox = tk.Frame(self.zones_card, bg=CARD_SUB)
-        zbox.pack(fill="x", padx=sc(12), pady=(sc(1), sc(4)))
+        # 卡片被同行更高的“训练效果与负荷”撑高时，5 行区间等分剩余高度，
+        # 行距随之舒展，不在卡片底部留下空白
+        zbox.pack(fill="both", expand=True, padx=sc(12), pady=(sc(1), sc(4)))
+        self.zbox = zbox
         self.zone_rows: list[ZoneRow] = []
         for _ in range(5):
             row = ZoneRow(zbox, height=22)
-            row.pack(fill="x", pady=(0, 0))
+            row.pack(fill="both", expand=True)
             self.zone_rows.append(row)
 
         # 训练效果与负荷卡片

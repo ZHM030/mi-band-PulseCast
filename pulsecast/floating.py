@@ -9,6 +9,9 @@
   字体、背景与元素开关，桌面控制台或页面编辑器修改样式后立即同步。
 - 鼠标悬停在悬浮窗上时，右上角显示“置顶 / 锁定”快捷按钮，右下角显示缩放手柄；
   未锁定时按住任意位置拖动可移动位置，拖动手柄可调整大小，锁定后禁止移动与缩放。
+- Windows 下悬停、点击与拖拽由 16 ms 定时轮询系统光标位置与按键状态驱动（不依赖
+  分层窗口的像素级命中测试，透明版式的透明区域也能稳定悬停、点击按钮与拖拽手柄），
+  提交分层画面时把 Alpha 下限抬到 1/255，避免点击穿透到桌面；其他平台仍用 Tk 事件。
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import sys
 import time
 import tkinter as tk
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Sequence
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageTk
@@ -96,6 +100,10 @@ if sys.platform == "win32":
         _gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
         _gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
         _gdi32.DeleteDC.argtypes = [wintypes.HDC]
+        _user32.GetCursorPos.restype = wintypes.BOOL
+        _user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        _user32.GetAsyncKeyState.restype = ctypes.c_short
+        _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
         _WIN32_LAYERED_READY = True
     except Exception:  # noqa: BLE001
         _WIN32_LAYERED_READY = False
@@ -203,6 +211,57 @@ def _composite_on_key(img: Image.Image) -> Image.Image:
     base = Image.new("RGB", img.size, _hex_rgb(KEY_COLOR))
     base.paste(img.convert("RGB"), mask=img.getchannel("A"))
     return base
+
+
+# =========================================================================== Windows 输入读取（轮询）
+_VK_LBUTTON = 0x01
+_VK_RBUTTON = 0x02
+
+
+def _cursor_px() -> tuple[int, int] | None:
+    """当前鼠标的屏幕坐标（物理像素）；非 Windows 或读取失败时返回 None。"""
+    if not _WIN32_LAYERED_READY:
+        return None
+    try:
+        pt = wintypes.POINT()
+        if _user32.GetCursorPos(ctypes.byref(pt)):
+            return int(pt.x), int(pt.y)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _button_down(vk: int) -> bool:
+    """鼠标按键当前是否处于按下状态（全局按键状态，不依赖窗口消息路由）。"""
+    if not _WIN32_LAYERED_READY:
+        return False
+    try:
+        return bool(_user32.GetAsyncKeyState(vk) & 0x8000)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _window_covers(hwnd: int, px: int, py: int) -> bool:
+    """光标点最上层的窗口是否就是悬浮窗（hwnd）本身：被其他窗口遮挡时返回 False。"""
+    if not _WIN32_LAYERED_READY or not hwnd:
+        return True
+    try:
+        hit = _user32.WindowFromPoint(wintypes.POINT(int(px), int(py)))
+        return bool(hit) and int(_user32.GetAncestor(hit, _GA_ROOT)) == int(hwnd)
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _hittable(img: Image.Image) -> Image.Image:
+    """把 Alpha=0 的像素抬到 1/255（视觉上仍透明），让整个窗口矩形都可命中鼠标。
+
+    逐像素透明分层窗口的透明像素会把鼠标交给桌面，部分不透明区域又会被系统判给
+    非 Tk 的包装窗口，导致悬停按钮、缩放手柄时收不到 Tk 事件或点击漏到桌面。
+    输入本身由轮询读取，这里只保证按键不会穿透到下层窗口。
+    """
+    r, g, b, a = img.split()
+    lo = a.point(lambda v: 1 if v <= 0 else v)
+    return Image.merge("RGBA", (r, g, b, lo))
 
 
 # =========================================================================== 颜色与字体工具
@@ -1475,18 +1534,27 @@ class FloatingHeartWindow:
         self._last_bpm: int | None = None
         self._last_render = 0.0
         self._closed = False
+        # Windows 下用定时轮询读取光标与按键：分层窗口的像素级命中测试会把部分区域
+        # 判给桌面或非 Tk 的包装窗口，Tk 的 <Enter>/<Motion>/<Button-1> 不可靠；
+        # 其他平台继续使用 Tk 事件绑定。
+        self._polling = bool(_WIN32_LAYERED_READY)
+        self._poll_job: str | None = None
+        self._prev_left = False
+        self._prev_right = False
+        self._pause_until = 0.0
 
         self._build_menu()
-        for seq, fn in (
-            ("<Enter>", self._on_enter),
-            ("<Leave>", self._on_leave),
-            ("<Motion>", self._on_motion),
-            ("<Button-1>", self._on_press),
-            ("<B1-Motion>", self._on_drag),
-            ("<ButtonRelease-1>", self._on_release),
-            ("<Button-3>", self._on_context),
-        ):
-            self.canvas.bind(seq, fn)
+        if not self._polling:
+            for seq, fn in (
+                ("<Enter>", self._on_enter),
+                ("<Leave>", self._on_leave),
+                ("<Motion>", self._on_motion),
+                ("<Button-1>", self._on_press),
+                ("<B1-Motion>", self._on_drag),
+                ("<ButtonRelease-1>", self._on_release),
+                ("<Button-3>", self._on_context),
+            ):
+                self.canvas.bind(seq, fn)
 
     # ------------------------------------------------------------------ 菜单
     def _build_menu(self) -> None:
@@ -1511,6 +1579,11 @@ class FloatingHeartWindow:
     def _on_context(self, event: Any) -> str:
         self._set_hover(True)
         self._sync_menu()
+        self._drag = None
+        # 菜单弹出期间及关闭后短暂暂停输入轮询：选择菜单项的点击不能误触
+        # 置顶 / 锁定按钮或触发拖动、缩放
+        self._prev_left = True
+        self._prev_right = True
         if self._menu is not None:
             try:
                 self._menu.tk_popup(event.x_root, event.y_root)
@@ -1519,6 +1592,9 @@ class FloatingHeartWindow:
                     self._menu.grab_release()
                 except tk.TclError:
                     pass
+        self._pause_until = time.time() + 0.4
+        self._prev_left = True
+        self._prev_right = True
         return "break"
 
     # ------------------------------------------------------------------ 位置与显示
@@ -1621,10 +1697,11 @@ class FloatingHeartWindow:
         except tk.TclError:
             pass
         self._render(force=True)
+        self._start_poll()
 
     def hide(self) -> None:
         self._cancel_leave()
-        self._drag = None
+        self._stop_poll()
         if self._hover:
             self._hover = False
         if self._visible:
@@ -1637,6 +1714,7 @@ class FloatingHeartWindow:
     def destroy(self) -> None:
         if self._closed:
             return
+        self._stop_poll()
         self._closed = True
         self._cancel_leave()
         try:
@@ -1693,7 +1771,7 @@ class FloatingHeartWindow:
             self._img = img
             if self._layered and not self._layered_failed:
                 hwnd = _layered_hwnd(self.win)
-                if hwnd and _layered_blit(hwnd, img, self._geo_px[0], self._geo_px[1]):
+                if hwnd and _layered_blit(hwnd, _hittable(img), self._geo_px[0], self._geo_px[1]):
                     self._hwnd = hwnd
                     self._photo = img
                     return
@@ -1796,6 +1874,84 @@ class FloatingHeartWindow:
             self._hover = False
             self._last_sig = None
             self._render(force=True)
+
+    # ------------------------------------------------------------------ Windows 输入轮询
+    def _start_poll(self) -> None:
+        if not self._polling or self._closed:
+            return
+        self._prev_left = _button_down(_VK_LBUTTON)
+        self._prev_right = _button_down(_VK_RBUTTON)
+        if self._poll_job is None:
+            try:
+                self._poll_job = self.win.after(16, self._poll_input)
+            except tk.TclError:
+                self._poll_job = None
+
+    def _stop_poll(self) -> None:
+        self._drag = None
+        if self._poll_job is not None:
+            try:
+                self.win.after_cancel(self._poll_job)
+            except tk.TclError:
+                pass
+            self._poll_job = None
+
+    def _poll_input(self) -> None:
+        self._poll_job = None
+        if self._closed or not self._visible:
+            return
+        try:
+            if time.time() >= self._pause_until:
+                self._poll_once()
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            if not self._closed and self._visible:
+                try:
+                    self._poll_job = self.win.after(16, self._poll_input)
+                except tk.TclError:
+                    self._poll_job = None
+
+    def _poll_once(self) -> None:
+        """按光标位置与按键状态驱动悬停、点击、拖动与缩放（不依赖窗口消息命中测试）。"""
+        pos = _cursor_px()
+        if pos is None:
+            return
+        px, py = pos
+        left = _button_down(_VK_LBUTTON)
+        right = _button_down(_VK_RBUTTON)
+        left_edge = left and not self._prev_left
+        right_edge = right and not self._prev_right
+        self._prev_left, self._prev_right = left, right
+        gx, gy = self._geo_px[0], self._geo_px[1]
+        lx, ly = (px - gx) / UI_SCALE, (py - gy) / UI_SCALE
+        w, h = self._size_logical
+        inside = 0.0 <= lx <= w and 0.0 <= ly <= h
+        if inside and self._drag is None and self._layered and not self._layered_failed:
+            # 未置顶时悬浮窗可能被其他窗口盖住：只有光标点最上层确实是悬浮窗才算命中
+            hwnd = self._hwnd or _layered_hwnd(self.win)
+            if not _window_covers(hwnd, px, py):
+                inside = False
+        ev = SimpleNamespace(x=px - gx, y=py - gy, x_root=px, y_root=py)
+        if self._drag is not None:
+            if left:
+                self._on_drag(ev)
+            else:
+                self._on_release(ev)
+            return
+        if inside:
+            if not self._hover:
+                self._set_hover(True)
+        elif self._hover:
+            self._set_hover(False)
+        self._update_cursor(lx, ly)
+        if not inside:
+            return
+        if right_edge:
+            self._on_context(ev)
+            return
+        if left_edge:
+            self._on_press(ev)
 
     def _hit_test(self, lx: float, ly: float) -> str | None:
         w, h = self._size_logical

@@ -17,6 +17,7 @@ import tkinter as tk
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 from pulsecast import gui as gui_mod
@@ -480,6 +481,15 @@ class GuiTests(unittest.TestCase):
         # 多出的纵向空间交给心率曲线区：卡片与画布都明显高于原始最小高度
         self.assertGreater(rv.chart_card.winfo_height(), rv.chart_card.winfo_reqheight() + widgets_mod.sc(20))
         self.assertGreater(rv.chart.winfo_height(), widgets_mod.sc(70))
+        # 心率区间卡片：5 行随卡片等高撑满，不再在底部留空白（行高均匀、末行贴住内容区底部）
+        rows = rv.zone_rows
+        self.assertAlmostEqual(
+            rows[-1].winfo_y() + rows[-1].winfo_height(), rv.zbox.winfo_height(), delta=1,
+            msg="心率区间最后一行应撑到卡片底部",
+        )
+        self.assertGreater(rows[0].winfo_height(), widgets_mod.sc(22) + 1, "宽布局下区间行应随卡片拉高")
+        heights = [row.winfo_height() for row in rows]
+        self.assertLessEqual(max(heights) - min(heights), 1, "5 行区间行高应基本一致")
 
         # 窗口变窄后左右卡片纵向堆叠、内容超过视口：恢复最小曲线高度并可滚动到底
         app.geometry("1240x860+0+0")
@@ -488,6 +498,11 @@ class GuiTests(unittest.TestCase):
         self.assertTrue(rv.scroll.vsb.winfo_ismapped())
         self.assertGreater(rv.scroll.inner.winfo_height(), rv.scroll.canvas.winfo_height())
         self.assertLessEqual(rv.chart.winfo_height(), widgets_mod.sc(64) + 2)
+        # 堆叠布局下区间卡片按内容自然高度显示，行高回到最小行高
+        self.assertLessEqual(rv.zone_rows[0].winfo_height(), widgets_mod.sc(22) + 1)
+        self.assertAlmostEqual(
+            rv.zone_rows[-1].winfo_y() + rv.zone_rows[-1].winfo_height(), rv.zbox.winfo_height(), delta=1,
+        )
         rv.scroll.canvas.yview_moveto(1.0)
         pump(app, 0.2)
         self.assertGreater(rv.scroll.canvas.yview()[0], 0.0)
@@ -538,22 +553,85 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(fw._display["layout"], "solo")
         self.assertEqual(fw._display["primary"], "#22D3EE")
 
-        def ev(lx: float, ly: float, root: tuple[int, int] | None = None) -> SimpleNamespace:
-            px, py = int(round(lx * scale)), int(round(ly * scale))
-            rx, ry = root if root is not None else (win.winfo_rootx(), win.winfo_rooty())
-            return SimpleNamespace(x=px, y=py, x_root=rx + px, y_root=ry + py)
+        # 3) 悬停显示快捷按钮：模拟真实光标与按键，经输入轮询驱动（不直接调用事件处理函数）
+        from pulsecast import floating as floating_mod
 
-        # 3) 悬停显示快捷按钮：点击“置顶”取消置顶并同步回卡片开关
-        fw._on_enter(SimpleNamespace())
+        in_state: dict[str, Any] = {"pos": (0, 0), "left": False, "right": False}
+
+        def fake_cursor() -> tuple[int, int]:
+            return in_state["pos"]
+
+        def fake_down(vk: int) -> bool:
+            if vk == floating_mod._VK_LBUTTON:
+                return bool(in_state["left"])
+            if vk == floating_mod._VK_RBUTTON:
+                return bool(in_state["right"])
+            return False
+
+        for patcher in (
+            mock.patch.object(floating_mod, "_cursor_px", side_effect=fake_cursor),
+            mock.patch.object(floating_mod, "_button_down", side_effect=fake_down),
+            mock.patch.object(floating_mod, "_window_covers", side_effect=lambda _h, _x, _y: not in_state.get("covered")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        def point_at(lx: float, ly: float) -> None:
+            # 光标坐标 = 悬浮窗当前物理位置 + 逻辑坐标 * 缩放
+            gx, gy = fw._geo_px[0], fw._geo_px[1]
+            in_state["pos"] = (int(round(gx + lx * scale)), int(round(gy + ly * scale)))
+
+        def click_current() -> None:
+            point_at(*current)
+            pump(app, 0.18)
+            in_state["left"] = True
+            pump(app, 0.16)
+            in_state["left"] = False
+            pump(app, 0.4)
+
+        def drag_by(dx: int, dy: int) -> None:
+            in_state["left"] = True
+            pump(app, 0.16)
+            px, py = in_state["pos"]
+            in_state["pos"] = (int(px) + dx, int(py) + dy)
+            pump(app, 0.22)
+            in_state["left"] = False
+            pump(app, 0.4)
+
+        rects = dict(toolbar_rects(*fw._size_logical))
+        tx1, ty1, tx2, ty2 = rects["topmost"]
+        topmost_pt = ((tx1 + tx2) / 2, (ty1 + ty2) / 2)
+        current = (180.0, 100.0)
+        point_at(*current)
         pump(app, 0.25)
         self.assertTrue(fw._hover)
-        rects = dict(toolbar_rects(*fw._size_logical))
-        x1, y1, x2, y2 = rects["topmost"]
-        fw._on_press(ev((x1 + x2) / 2, (y1 + y2) / 2))
-        pump(app, 0.4)
+        # 被其他窗口遮挡（例如取消置顶后被主窗口盖住）时不响应悬停与点击
+        in_state["covered"] = True
+        point_at(*topmost_pt)
+        pump(app, 0.2)
+        self.assertFalse(fw._hover)
+        top_before = self.ctrl.config()["floating"]["topmost"]
+        click_current()
+        self.assertEqual(self.ctrl.config()["floating"]["topmost"], top_before)
+        in_state["covered"] = False
+        point_at(*topmost_pt)
+        pump(app, 0.25)
+        self.assertTrue(fw._hover)
+        # 光标从画面中部移向右上角按钮（逐点移动）过程中悬停始终保留，按钮可命中
+        for step in range(1, 6):
+            current = (180.0 + (topmost_pt[0] - 180.0) * step / 5, 100.0 + (topmost_pt[1] - 100.0) * step / 5)
+            point_at(*current)
+            pump(app, 0.06)
+        pump(app, 0.2)
+        self.assertTrue(fw._hover, "移到置顶按钮时悬停不应丢失")
+        self.assertEqual(fw._hit_test(*topmost_pt), "topmost")
+        self.assertEqual(str(fw.canvas.cget("cursor")), "hand2")
+        # 点击“置顶”：取消置顶并同步回卡片开关
+        click_current()
         self.assertFalse(self.ctrl.config()["floating"]["topmost"])
         self.assertFalse(hc.sw_topmost.get())
         self.assertFalse(bool(win.wm_attributes("-topmost")))
+        self.assertTrue(fw._hover)
         # 卡片上的“窗口置顶”开关再次切回置顶
         hc.sw_topmost._toggle()
         pump(app, 0.4)
@@ -562,39 +640,43 @@ class GuiTests(unittest.TestCase):
         self.assertTrue(fw._fcfg["topmost"])
 
         # 4) 点击“锁定”后禁止拖动（几何与配置位置均不变）
-        fw._on_enter(SimpleNamespace())
-        pump(app, 0.2)
         rects = dict(toolbar_rects(*fw._size_logical))
         x1, y1, x2, y2 = rects["locked"]
-        fw._on_press(ev((x1 + x2) / 2, (y1 + y2) / 2))
-        pump(app, 0.4)
+        lock_pt = ((x1 + x2) / 2, (y1 + y2) / 2)
+        current = lock_pt
+        point_at(*current)
+        pump(app, 0.2)
+        self.assertEqual(fw._hit_test(*current), "locked")
+        click_current()
         self.assertTrue(self.ctrl.config()["floating"]["locked"])
         w_log, h_log = fw._size_logical
+        point_at(w_log - 8, h_log - 8)
+        pump(app, 0.2)
         self.assertNotEqual(fw._hit_test(w_log - 8, h_log - 8), "grip")
         geo_before = win.winfo_geometry()
         x_before, y_before = self.ctrl.config()["floating"]["x"], self.ctrl.config()["floating"]["y"]
-        start = ev(100, 80)
-        fw._on_press(start)
-        fw._on_drag(SimpleNamespace(x_root=start.x_root + int(70 * scale), y_root=start.y_root + int(45 * scale)))
-        fw._on_release(SimpleNamespace(x=start.x, y=start.y, x_root=start.x_root, y_root=start.y_root))
+        current = (100.0, 80.0)
+        point_at(*current)
+        pump(app, 0.2)
+        drag_by(int(70 * scale), int(45 * scale))
         pump(app, 0.35)
         self.assertEqual(win.winfo_geometry(), geo_before)
         self.assertEqual((self.ctrl.config()["floating"]["x"], self.ctrl.config()["floating"]["y"]), (x_before, y_before))
 
-        # 5) 再次点击“锁定”解锁后拖动移动，位置写入配置
-        fw._on_enter(SimpleNamespace())
+        # 5) 再次点击“锁定”解锁后，光标在画面上按下拖动可移动窗口，位置写入配置
+        current = lock_pt
+        point_at(*current)
         pump(app, 0.2)
-        rects = dict(toolbar_rects(*fw._size_logical))
-        x1, y1, x2, y2 = rects["locked"]
-        fw._on_press(ev((x1 + x2) / 2, (y1 + y2) / 2))
-        pump(app, 0.4)
+        self.assertEqual(fw._hit_test(*current), "locked")
+        click_current()
         self.assertFalse(self.ctrl.config()["floating"]["locked"])
         rx0, ry0 = win.winfo_rootx(), win.winfo_rooty()
-        start = ev(100, 80)
         dx, dy = int(120 * scale), int(80 * scale)
-        fw._on_press(start)
-        fw._on_drag(SimpleNamespace(x_root=start.x_root + dx, y_root=start.y_root + dy))
-        fw._on_release(SimpleNamespace(x=start.x + dx, y=start.y + dy, x_root=start.x_root + dx, y_root=start.y_root + dy))
+        current = (100.0, 80.0)
+        point_at(*current)
+        pump(app, 0.2)
+        self.assertEqual(str(fw.canvas.cget("cursor")), "fleur")
+        drag_by(dx, dy)
         pump(app, 0.55)
         fl = self.ctrl.config()["floating"]
         self.assertIsNotNone(fl["x"])
@@ -603,15 +685,14 @@ class GuiTests(unittest.TestCase):
         self.assertAlmostEqual(win.winfo_rooty() - ry0, dy, delta=int(3 * scale) + 1)
 
         # 6) 拖右下角手柄缩放，尺寸写入配置；恢复默认大小
-        fw._on_enter(SimpleNamespace())
+        w_log, h_log = fw._size_logical
+        extent = (w_log - 8.0, h_log - 8.0)
+        point_at(*extent)
         pump(app, 0.2)
-        wp, hp = win.winfo_width(), win.winfo_height()
-        gx, gy = (wp - int(8 * scale)) / scale, (hp - int(8 * scale)) / scale
-        gstart = ev(gx, gy)
+        self.assertEqual(fw._hit_test(*extent), "grip", "右下角应可命中缩放手柄")
+        self.assertEqual(str(fw.canvas.cget("cursor")), "size_nw_se")
         rdx, rdy = int(100 * scale), int(50 * scale)
-        fw._on_press(gstart)
-        fw._on_drag(SimpleNamespace(x_root=gstart.x_root + rdx, y_root=gstart.y_root + rdy))
-        fw._on_release(SimpleNamespace(x=gstart.x + rdx, y=gstart.y + rdy, x_root=gstart.x_root + rdx, y_root=gstart.y_root + rdy))
+        drag_by(rdx, rdy)
         pump(app, 0.55)
         fl = self.ctrl.config()["floating"]
         self.assertAlmostEqual(fl["width"], 460, delta=2)
@@ -622,6 +703,10 @@ class GuiTests(unittest.TestCase):
         fl = self.ctrl.config()["floating"]
         self.assertEqual((fl["width"], fl["height"]), (360, 176))
         self.assertAlmostEqual(win.winfo_width(), 360 * scale, delta=3)
+        # 光标移出窗口后悬停结束（工具栏与手柄隐藏）
+        in_state["pos"] = (5, 5)
+        pump(app, 0.25)
+        self.assertFalse(fw._hover)
 
         # 7) 隐藏与重新显示：保留尺寸和位置
         hc.sw_float._toggle()
