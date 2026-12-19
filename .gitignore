@@ -29,6 +29,8 @@ HRCounter.json
 
 # ---- 媒体与临时产物（宣传片等放 Release 附件）----
 promo/
+tutorial/
+searched-images/
 *.miora
 *.log
 *.tmp

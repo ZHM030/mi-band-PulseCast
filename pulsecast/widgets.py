@@ -1192,10 +1192,15 @@ class TabButton(tk.Canvas):
 
 # --------------------------------------------------------------------------- 滚动容器
 class ScrollFrame(tk.Frame):
-    def __init__(self, master: tk.Misc, bg: str | None = None, **kw: Any):
+    def __init__(self, master: tk.Misc, bg: str | None = None, fill_height: bool = False, **kw: Any):
+        """fill_height=True 时，内容不足一屏时内部容器会拉伸到视口高度，便于子页纵向铺满。"""
         bg = bg or CARD
         super().__init__(master, bg=bg, **kw)
         self.bg = bg
+        self.fill_height = bool(fill_height)
+        self._view_w = 0
+        self._view_h = 0
+        self._win_h = 0
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
         self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview, style="Pulse.Vertical.TScrollbar")
         self.canvas.configure(yscrollcommand=self.vsb.set)
@@ -1206,18 +1211,32 @@ class ScrollFrame(tk.Frame):
         self.inner.bind("<Configure>", self._on_inner)
         self.canvas.bind("<Configure>", self._on_canvas)
 
+    def _sync_window(self) -> None:
+        """按视口高度与内容需求高度调整内部窗口高度，避免出现可拉伸却未撑满的留白。"""
+        if not self.fill_height or self._view_h <= 0:
+            return
+        need = max(self._view_h, self.inner.winfo_reqheight())
+        if need != self._win_h:
+            self._win_h = need
+            self.canvas.itemconfigure(self._cwin, height=need)
+
+    def refresh(self) -> None:
+        """重算内部窗口高度与滚动区域；子内容请求尺寸变化但实际尺寸未变时可主动调用。"""
+        self._sync_window()
+        height = max(1, self.inner.winfo_height(), self.inner.winfo_reqheight(), self._win_h)
+        width = max(1, self.inner.winfo_width(), self._view_w)
+        self.canvas.configure(scrollregion=(0, 0, width, height))
+        self._update_scrollbar(height)
+
     def _on_inner(self, _e: Any) -> None:
-        bbox = self.canvas.bbox("all")
-        if bbox:
-            self.canvas.configure(scrollregion=bbox)
-            height = max(1, bbox[3] - bbox[1])
-            self._update_scrollbar(height)
+        self._sync_window()
+        self.refresh()
 
     def _on_canvas(self, e: Any) -> None:
+        self._view_w, self._view_h = e.width, e.height
         self.canvas.itemconfigure(self._cwin, width=e.width)
-        bbox = self.canvas.bbox("all")
-        height = (bbox[3] - bbox[1]) if bbox else 1
-        self._update_scrollbar(height)
+        self._sync_window()
+        self.refresh()
 
     def _update_scrollbar(self, content_h: int) -> None:
         view_h = max(1, self.canvas.winfo_height())

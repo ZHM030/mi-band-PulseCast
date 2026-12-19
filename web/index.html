@@ -511,7 +511,51 @@ body.editor-mode .preview-frame.editor-frame {
 .layout-minimal .label { letter-spacing: 0.18em; opacity: 0.55; }
 
 /* ==========================================================================
-   版式 4：能量光环 ring
+   版式 4：纯数字 solo —— 仅保留心率数字本身
+   ========================================================================== */
+.layout-solo .card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: calc(4px * var(--k));
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  row-gap: 0;
+}
+
+.layout-solo .halo,
+.layout-solo .heart-wrap,
+.layout-solo .wave-wrap,
+.layout-solo .meta,
+.layout-solo .side {
+  display: none !important;
+}
+
+.layout-solo .main {
+  align-items: center;
+  gap: 0;
+}
+
+.layout-solo .number-row {
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+
+.layout-solo .bpm {
+  font-size: calc(176px * var(--k) * var(--fs));
+  line-height: 0.8;
+  letter-spacing: -0.055em;
+  padding-right: 0.06em;
+  transform: translateY(0.035em);
+  filter: drop-shadow(0 calc(5px * var(--k)) calc(16px * var(--k)) rgba(0, 0, 0, 0.38));
+}
+
+/* ==========================================================================
+   版式 5：能量光环 ring
    ========================================================================== */
 .layout-ring .card {
   width: calc(330px * var(--k));
@@ -591,7 +635,7 @@ body.editor-mode .preview-frame.editor-frame {
 .layout-ring .zone { padding: calc(2px * var(--k)) calc(8px * var(--k)); }
 
 /* ==========================================================================
-   版式 5：心电监护 ecg
+   版式 6：心电监护 ecg
    ========================================================================== */
 .layout-ecg .card {
   width: calc(720px * var(--k));
@@ -1519,7 +1563,7 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
   var BOOL_KEYS = ["gradient", "showHeart", "showData", "showUnit", "showLabel", "showWave", "showZone", "showStatus", "animate", "borderGlow"];
   var INT_KEYS = ["gradientAngle", "fontScale", "glow", "backgroundOpacity", "cardOpacity"];
   var ENUM_KEYS = {
-    layout: ["glass", "overlay", "minimal", "ring", "ecg"],
+    layout: ["glass", "overlay", "minimal", "solo", "ring", "ecg"],
     fontFamily: ["modern", "serif", "mono", "rounded"],
     backgroundMode: ["transparent", "solid", "gradient"]
   };
@@ -1535,6 +1579,7 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
     glass: { name: "玻璃卡片", icon: "glass", hint: "玻璃卡片 · 半透明磨砂底板，信息完整，适合大多数直播场景" },
     overlay: { name: "纯净叠加", icon: "overlay", hint: "纯净叠加 · 无底板设计，直接叠加在游戏或摄像头画面上" },
     minimal: { name: "极简数字", icon: "minimal", hint: "极简数字 · 只保留心率数字与单位/标签，其余元素自动隐藏" },
+    solo: { name: "纯数字", icon: "solo", hint: "纯数字 · 只显示心率数字本身，不含单位、标签、图标与曲线，画面最干净" },
     ring: { name: "能量光环", icon: "ring", hint: "能量光环 · 环形进度随心率变化，适合方形或竖版区域" },
     ecg: { name: "心电监护", icon: "ecg", hint: "心电监护 · 左侧数值、右侧实时心率折线图，宽屏效果最佳" }
   };
@@ -1629,6 +1674,11 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
     var c = hexToRgb(hex);
     return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + clamp(a, 0, 1).toFixed(3) + ")";
   }
+  function mixRgb(a, b, t) {
+    var ca = hexToRgb(a), cb = hexToRgb(b);
+    t = clamp(t, 0, 1);
+    return "rgb(" + Math.round(ca[0] + (cb[0] - ca[0]) * t) + "," + Math.round(ca[1] + (cb[1] - ca[1]) * t) + "," + Math.round(ca[2] + (cb[2] - ca[2]) * t) + ")";
+  }
   function rgbStr(hex) { return hexToRgb(hex).join(","); }
 
   function showToast(text) {
@@ -1663,6 +1713,10 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
       return '<svg viewBox="0 0 78 38">' + grad +
         '<text x="31" y="28" font-size="24" text-anchor="middle" ' + common + ' letter-spacing="-1.5">72</text>' +
         '<text x="54" y="27" font-size="6.5" fill="rgba(255,255,255,.65)" font-family="Bahnschrift, Segoe UI, sans-serif" font-weight="600" letter-spacing="1">BPM</text></svg>';
+    }
+    if (kind === "solo") {
+      return '<svg viewBox="0 0 78 38">' + grad +
+        '<text x="39" y="32" font-size="31" text-anchor="middle" ' + common + ' letter-spacing="-2">72</text></svg>';
     }
     if (kind === "ring") {
       return '<svg viewBox="0 0 78 38">' + grad +
@@ -2124,6 +2178,9 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
     } else if (layout === "minimal") {
       k = Math.min(w / 470, h / (220 * (1 + 0.4 * (fs - 1))));
       k = clamp(k, 0.32, 2.2);
+    } else if (layout === "solo") {
+      k = Math.min(w / 330, h / (176 * (1 + 0.35 * (fs - 1))));
+      k = clamp(k, 0.32, 2.6);
     } else {
       k = Math.min(w / 540, h / (262 * (1 + 0.35 * (fs - 1))));
       k = clamp(k, 0.32, 1.85);
@@ -2290,31 +2347,10 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
     return "等待心率数据…";
   }
 
-  function staleChartLabel() {
-    var recv = (runtime && runtime.receiver && runtime.receiver.state) || "stopped";
-    if (recv === "error") return "接收异常";
-    return "信号中断";
-  }
-
-  function roundRectPath(ctx, x, y, w, h, r) {
-    r = Math.max(0, Math.min(r, w / 2, h / 2));
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.arcTo(x + w, y, x + w, y + r, r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
-    ctx.lineTo(x + r, y + h);
-    ctx.arcTo(x, y + h, x, y + h - r, r);
-    ctx.lineTo(x, y + r);
-    ctx.arcTo(x, y, x + r, y, r);
-    ctx.closePath();
-  }
-
   function drawChart(now) {
     var canvas = $("wave");
     var layout = display.layout;
-    if (layout === "ring" || layout === "minimal" || !display.showWave) return;
+    if (layout === "ring" || layout === "minimal" || layout === "solo" || !display.showWave) return;
 
     // 画布已绝对定位，尺寸只取自 CSS 布局；不读取 canvas.width，避免与像素缓冲互相放大
     var wrap = canvas.parentNode;
@@ -2480,6 +2516,9 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
       var medianGap = gapDeltas.length % 2 ? gapDeltas[gapMid] : (gapDeltas[gapMid - 1] + gapDeltas[gapMid]) / 2;
       gapLimit = Math.max(4.5, Math.min(20, medianGap * 2.8));
     }
+    // 只要间隔没有超过“信号超时时间”，页面仍视为实时同步，曲线保持连续、不再断开
+    var staleSec = Number(runtime && runtime.staleSeconds);
+    if (isFinite(staleSec) && staleSec > 0) gapLimit = Math.max(gapLimit, staleSec);
     var segments = [], cur = [];
     for (var si = 0; si < pts.length; si++) {
       if (cur.length && pts[si][0] - cur[cur.length - 1][0] > gapLimit) {
@@ -2489,6 +2528,15 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
       cur.push(pts[si]);
     }
     if (cur.length) segments.push(cur);
+
+    // 实时状态下把首/尾读数水平保持到画布两侧：手环上报稀疏（未开运动模式约 20 秒
+    // 一包）时，曲线不会随时间回缩而在左右两端露出空白块
+    if (live && segments.length) {
+      var headSeg = segments[0];
+      if (headSeg[0][0] > t0 + 0.05) headSeg.unshift([t0, headSeg[0][1]]);
+      var tailSeg = segments[segments.length - 1];
+      if (tailSeg[tailSeg.length - 1][0] < t1 - 0.05) tailSeg.push([t1, tailSeg[tailSeg.length - 1][1]]);
+    }
 
     // 单调三次 Hermite（与桌面控制台同一算法）：平滑连接相邻节点，严格经过每个采样点且不过冲
     function trace(segPts) {
@@ -2582,7 +2630,23 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
     }
     ctx.restore();
 
-    // --- 最新采样点与数值标签（展示最新 bpm） ---
+    // --- 所有真实采样点：同色系轻量小圆点（点密集时自动缩小，不抢过折线） ---
+    var nPts = pts.length;
+    var ptGap = nPts >= 2 ? Math.max(1, (xOf(pts[nPts - 1][0]) - xOf(pts[0][0])) / (nPts - 1)) : 28 * k;
+    var ptR = Math.max(0.95, Math.min(1.9 * k, Math.max(0.9, ptGap * 0.24)));
+    ctx.save();
+    ctx.globalAlpha = live ? 0.92 : 0.45;
+    for (var di = 0; di < nPts; di++) {
+      var dpx = xOf(pts[di][0]), dpy = yOf(pts[di][1]);
+      var dfrac = clamp((dpx - plotL) / plotW, 0, 1);
+      ctx.beginPath();
+      ctx.arc(dpx, dpy, ptR, 0, Math.PI * 2);
+      ctx.fillStyle = mixRgb(d.primary, d.secondary, dfrac);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // --- 最新采样点：在最后一个采样位置轻微强调（不附加文字标签） ---
     var last = pts[pts.length - 1];
     var lx = xOf(last[0]), ly = yOf(last[1]);
     var dotR = Math.max(2.2, 2.8 * k);
@@ -2611,37 +2675,6 @@ window.__PULSECAST_BOOT__ = (typeof __PULSECAST_BOOT_DATA__ !== "undefined") ? _
     }
     ctx.restore();
 
-    var pillPx = Math.max(7.5, (isEcg ? 9.5 : 8.2) * k);
-    var pillText = Math.round(last[1]) + " BPM";
-    ctx.save();
-    ctx.font = "700 " + pillPx + "px " + numFont;
-    var pillW = ctx.measureText(pillText).width + Math.max(10, 12 * k);
-    var pillH = pillPx + Math.max(6, 6 * k);
-    var pillX = clamp(lx - pillW / 2, plotL + 1, Math.max(plotL + 1, plotR - pillW - 1));
-    var pillY = ly - pillH - Math.max(5, 6 * k);
-    if (pillY < plotT - 1) pillY = Math.min(plotB - pillH - 1, ly + Math.max(5, 6 * k));
-    roundRectPath(ctx, pillX, pillY, pillW, pillH, pillH / 2);
-    ctx.fillStyle = live ? rgba(d.cardColor, 0.8) : rgba(d.cardColor, 0.58);
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = live ? rgba(d.accent, 0.62) : rgba(d.textColor, 0.28);
-    ctx.stroke();
-    ctx.fillStyle = live ? rgba(d.textColor, 0.96) : rgba(d.textColor, 0.62);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(pillText, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
-    ctx.restore();
-
-    // 非实时（信号中断等）时在图表左上角提示，曲线与标签同步变暗
-    if (!live) {
-      ctx.save();
-      ctx.font = "600 " + uiPx + "px " + UI_FONT_STACK;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.fillStyle = "rgba(255, 200, 87, 0.95)";
-      ctx.fillText(staleChartLabel(), plotL + 4, plotT - 1);
-      ctx.restore();
-    }
   }
 
   function animationLoop(now) {

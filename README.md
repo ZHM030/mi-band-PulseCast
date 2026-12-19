@@ -10,8 +10,8 @@
 ## 主要功能
 
 - **实时心率接收**：自动识别附近的小米手环广播：旧款走厂商广播 `0x0157`，新款（如手环 10）自动连接标准心率服务 `0x180D` 并订阅 `0x2A37` 通知；也可手动指定 MAC 地址；支持演示模式（无手环时用模拟数据预览页面）。
-- **直播叠加页面**：内置 8 套主题预设与 5 种展示版式，支持自定义配色、字体字号、显示元素、透明/纯色/渐变背景等；页面默认适合直接作为 OBS 浏览器源叠加。
-- **实时心率折线图**：桌面端与网页端共用同一套平滑曲线算法（Fritsch–Carlson 单调三次 Hermite 平滑，节点精确、无过冲），横轴为时间（最近 60 秒），纵轴为 BPM，并标注最新读数；无数据/信号中断时显示对应提示。
+- **直播叠加页面**：内置 8 套主题预设与 6 种展示版式（玻璃卡片 / 纯净叠加 / 极简数字 / 纯数字 / 能量光环 / 心电监护），支持自定义配色、字体字号、显示元素、透明/纯色/渐变背景等；页面默认适合直接作为 OBS 浏览器源叠加。
+- **实时心率折线图**：桌面端与网页端共用同一套平滑曲线算法（Fritsch–Carlson 单调三次 Hermite 平滑，节点精确、无过冲），横轴为时间（最近 60 秒），纵轴为 BPM，并标注最新读数；在信号超时时间内即使手环上报稀疏也连续连线、不留断点，实时状态下首尾读数会水平保持到画面两侧，曲线不会回缩露白；每个真实采样点在曲线上以小圆点标注（采样越密圆点越小），最新点轻微强调，不在曲线上叠加数值文字；无数据/信号中断时显示对应提示。
 - **可视化页面编辑器**：浏览器打开 `/editor` 实时调整页面配色、版式与显示元素，与桌面控制台双向同步。
 - **运动记录**：内置游戏 6 项 + 运动 8 项共 14 个预设，按当前心率源采样统计，结束后生成报告（消耗千卡、平均/最高心率、心率区间分布、有氧/无氧训练效果、运动负荷与近 5 次趋势），历史记录可回看。
 - **个人参数**：可录入身高、体重、年龄与静息心率，用于估算最大心率、热量与 TRIMP 训练负荷；支持 BMI 分类预览与持久化。
@@ -39,7 +39,7 @@
 
 ### 方式一：安装包（推荐）
 
-1. 从本仓库的 [Releases](https://github.com/ZHM030/mi-band-PulseCast/releases/latest) 下载 `PulseCast-Setup-2.0.2.exe`。
+1. 从本仓库的 [Releases](https://github.com/ZHM030/mi-band-PulseCast/releases/latest) 下载 `PulseCast-Setup-2.1.0.exe`。
 2. 双击运行，按向导安装（当前用户安装，**无需管理员权限、无需安装 Python**）；自动创建开始菜单快捷方式，桌面图标可选。
 3. 安装完成后启动 **PulseCast 心率工坊**。
 
@@ -51,7 +51,7 @@
 
 ### 方式二：便携版
 
-「Releases」附件或源码构建产物 `dist/PulseCast/` 为免安装便携版：保持整个 `PulseCast` 目录结构，双击 `PulseCast.exe` 即可运行（配置与历史记录保存在 exe 同目录）。Releases 中另提供 `PulseCast-2.0.2-win64-portable.zip` 压缩包，解压即可使用。
+「Releases」附件或源码构建产物 `dist/PulseCast/` 为免安装便携版：保持整个 `PulseCast` 目录结构，双击 `PulseCast.exe` 即可运行（配置与历史记录保存在 exe 同目录）。Releases 中另提供 `PulseCast-2.1.0-win64-portable.zip` 压缩包，解压即可使用。
 
 ### 方式三：源码运行
 
@@ -94,7 +94,7 @@ python packaging\build.py
 
 1. 运行 `packaging\make_icon.py` 从与窗口图标同源的绘制函数生成 `pulsecast\assets\pulsecast.ico`；
 2. 按 `PulseCast.spec` 用 PyInstaller 打包含全部依赖的便携版到 `dist\PulseCast\`；
-3. 按 `packaging\PulseCast.iss` 用 Inno Setup 编译安装包 `dist\PulseCast-Setup-2.0.2.exe`。
+3. 按 `packaging\PulseCast.iss` 用 Inno Setup 编译安装包 `dist\PulseCast-Setup-2.1.0.exe`。
 
 `ISCC.exe` 位于 Inno Setup 默认安装目录或 PATH 时可直接找到；也可用环境变量 `ISCC` 指定其路径。
 

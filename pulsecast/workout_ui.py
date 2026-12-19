@@ -303,10 +303,10 @@ class WorkoutReportView(tk.Frame):
         self._badge = ""
         self._live = False
         self._narrow: bool | None = None
-        self.scroll = W.ScrollFrame(self, bg=CARD)
+        self.scroll = W.ScrollFrame(self, bg=CARD, fill_height=True)
         self.scroll.pack(fill="both", expand=True)
         self.wrap = tk.Frame(self.scroll.inner, bg=CARD)
-        self.wrap.pack(fill="x", padx=sc(14), pady=(sc(4), sc(4)))
+        self.wrap.pack(fill="both", expand=True, padx=sc(14), pady=(sc(4), sc(4)))
         self._build_empty()
         self._build_content()
         self.show_empty(
@@ -370,16 +370,16 @@ class WorkoutReportView(tk.Frame):
         for i, box in enumerate((self.m_cal, self.m_avg, self.m_max, self.m_load)):
             box.grid(row=0, column=i, sticky="nsew", padx=(0, sc(6)) if i < 3 else (0, 0))
 
-        # 心率曲线
-        chart_card = tk.Frame(c, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
-        chart_card.pack(fill="x", pady=(sc(6), 0))
+        # 心率曲线：垂直方向占据报告页的剩余空间，窗口越高曲线区越舒展
+        self.chart_card = chart_card = tk.Frame(c, bg=CARD_SUB, highlightbackground=CARD_BORDER, highlightthickness=1)
+        chart_card.pack(fill="both", expand=True, pady=(sc(6), 0))
         ch = tk.Frame(chart_card, bg=CARD_SUB)
         ch.pack(fill="x", padx=sc(12), pady=(sc(4), 0))
         tk.Label(ch, text="心率曲线", font=W.ui_font(9, "bold"), fg=TEXT_SOFT, bg=CARD_SUB).pack(side="left")
         self.chart_meta_lbl = tk.Label(ch, text="", font=W.ui_font(8), fg=MUTED, bg=CARD_SUB)
         self.chart_meta_lbl.pack(side="right")
         self.chart = HeartChart(chart_card, height=64)
-        self.chart.pack(fill="x", padx=sc(6), pady=(0, sc(4)))
+        self.chart.pack(fill="both", expand=True, padx=sc(6), pady=(0, sc(4)))
 
         # 左右并列：区间分布 / 训练效果与负荷
         self.side = tk.Frame(c, bg=CARD)
@@ -438,6 +438,8 @@ class WorkoutReportView(tk.Frame):
         return val, lbl, bar
 
     def _on_side_resize(self, event: Any) -> None:
+        # 左右卡片在窄/宽布局间切换后内容所需高度会变化，布局稳定后重算滚动区域
+        self.after_idle(self.scroll.refresh)
         narrow = event.width < 460
         if narrow == self._narrow:
             return
@@ -466,8 +468,9 @@ class WorkoutReportView(tk.Frame):
         self.empty_title.configure(text=title)
         self.empty_hint.configure(text=hint)
         if not self.empty.winfo_ismapped() or not self.empty.winfo_manager():
-            self.empty.pack(fill="x")
+            self.empty.pack(fill="both", expand=True)
         self.scroll.canvas.yview_moveto(0)
+        self.after_idle(self.scroll.refresh)
 
     def show_report(self, report: dict[str, Any], badge: str = "", live: bool = False) -> None:
         self._report = report
@@ -478,7 +481,7 @@ class WorkoutReportView(tk.Frame):
         except tk.TclError:
             pass
         if not self.content.winfo_manager():
-            self.content.pack(fill="x")
+            self.content.pack(fill="both", expand=True)
         preset = report.get("preset") or {}
         accent = preset.get("color") or RED
         profile = report.get("profile") or {}

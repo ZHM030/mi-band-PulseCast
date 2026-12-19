@@ -188,6 +188,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(d["fontFamily"], DISPLAY_DEFAULTS["fontFamily"])
         self.assertEqual(d["backgroundOpacity"], 0)
         self.assertFalse(d["borderGlow"])
+        # 新增“纯数字”版式可被配置规范化接受
+        self.assertEqual(normalize_display({"layout": "solo"})["layout"], "solo")
         self.assertTrue(d["gradient"])
         # “实时心率数据”总开关默认展示，可关闭并保持
         self.assertTrue(DISPLAY_DEFAULTS["showData"])
@@ -528,6 +530,24 @@ class ChartTests(unittest.TestCase):
 
         self.assertEqual(split_segments([]), [])
         self.assertEqual(split_segments([(1.0, 80)]), [[(1.0, 80)]])
+
+    def test_split_segments_respects_stale_timeout(self) -> None:
+        # 常规 1 秒采样，中间有 25 秒空洞：未提供超时时间时仍按自适应阈值断开
+        pts = [(i * 1.0, 80 + i) for i in range(5)] + [(30.0, 96), (31.0, 97)]
+        self.assertEqual(gap_limit(pts), 4.5)
+        self.assertEqual(len(split_segments(pts)), 2)
+        # 超时时间设为 30/60 秒：间隔没有超过超时时间，应连成一条、不留断点
+        self.assertEqual(gap_limit(pts, stale_seconds=30), 30.0)
+        self.assertEqual(gap_limit(pts, stale_seconds=60), 60.0)
+        self.assertEqual(len(split_segments(pts, stale_seconds=30)), 1)
+        self.assertEqual(len(split_segments(pts, stale_seconds=60)), 1)
+        # 真正超过超时时间的空洞仍然断开
+        far = pts + [(95.0, 88)]
+        self.assertEqual(len(split_segments(far, stale_seconds=60)), 2)
+        # 非法值回退到自适应阈值
+        self.assertEqual(gap_limit(pts, stale_seconds=None), 4.5)
+        self.assertEqual(gap_limit(pts, stale_seconds="bad"), 4.5)
+        self.assertEqual(gap_limit(pts, stale_seconds=0), 4.5)
 
     def test_smooth_steps_passes_through_nodes_without_overshoot(self) -> None:
         pts = [(0.0, 100.0), (10.0, 120.0), (20.0, 90.0), (30.0, 130.0)]

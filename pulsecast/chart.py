@@ -4,7 +4,10 @@
 - 相邻采样点之间用单调三次 Hermite 曲线过渡，曲线严格经过每个采样点，
   且不会在两点之间产生超出两端数值范围的过冲；
 - 仅当采样间隔明显大于常规采样周期、且超过最小阈值时才断开，避免
-  稀疏数据源被误拆成孤立的数据点。
+  稀疏数据源被误拆成孤立的数据点；
+- 传入 stale_seconds 时，断线阈值至少与“信号超时时间”一致：只要仍判定为
+  实时同步（未超时），即使这段时间手环上报稀疏，曲线也会连续连接而不是
+  在画面中留下断点。
 """
 
 from __future__ import annotations
@@ -21,25 +24,38 @@ SMOOTH_STEPS = 8
 Point = tuple[float, float]
 
 
-def gap_limit(points: Sequence[Sequence[Any]]) -> float:
-    """根据常规采样间隔推算断线阈值，兼容稀疏心率数据源。"""
+def gap_limit(points: Sequence[Sequence[Any]], stale_seconds: float | None = None) -> float:
+    """根据常规采样间隔推算断线阈值，兼容稀疏心率数据源。
+
+    stale_seconds 为当前配置的信号超时时间（秒）。只要相邻采样的间隔没有超过
+    超时时间，信号就仍被视为实时同步，曲线不应断开；因此阈值取常规估算值与
+    超时时间中的较大者。
+    """
     gaps = sorted(
         float(b[0]) - float(a[0])
         for a, b in zip(points, points[1:])
         if float(b[0]) > float(a[0])
     )
-    if not gaps:
-        return GAP_MIN
-    mid = len(gaps) // 2
-    median = gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2.0
-    return max(GAP_MIN, min(GAP_MAX, median * GAP_FACTOR))
+    adaptive = GAP_MIN
+    if gaps:
+        mid = len(gaps) // 2
+        median = gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2.0
+        adaptive = max(GAP_MIN, min(GAP_MAX, median * GAP_FACTOR))
+    limit = adaptive
+    try:
+        stale = float(stale_seconds) if stale_seconds is not None else 0.0
+    except (TypeError, ValueError):
+        stale = 0.0
+    if stale > 0:
+        limit = max(limit, stale)
+    return limit
 
 
-def split_segments(points: Sequence[Sequence[Any]]) -> list[list[Sequence[Any]]]:
+def split_segments(points: Sequence[Sequence[Any]], stale_seconds: float | None = None) -> list[list[Sequence[Any]]]:
     """按时间缺口切分连续数据系列；同一系列内的节点保持原有顺序。"""
     if not points:
         return []
-    limit = gap_limit(points)
+    limit = gap_limit(points, stale_seconds)
     segments: list[list[Sequence[Any]]] = []
     current: list[Sequence[Any]] = [points[0]]
     for pt in points[1:]:

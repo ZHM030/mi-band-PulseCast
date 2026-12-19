@@ -117,11 +117,12 @@ PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
-LAYOUTS = ["glass", "overlay", "minimal", "ring", "ecg"]
+LAYOUTS = ["glass", "overlay", "minimal", "solo", "ring", "ecg"]
 LAYOUT_LABELS = {
     "glass": "玻璃卡片",
     "overlay": "纯净叠加",
     "minimal": "极简数字",
+    "solo": "纯数字",
     "ring": "能量光环",
     "ecg": "心电监护",  # 版式标识沿用 ecg 以兼容既有配置
 }

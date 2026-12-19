@@ -7,7 +7,6 @@ import os
 import sys
 import time
 import tkinter as tk
-import tkinter.font as tkfont
 import tkinter.ttk as ttk
 import webbrowser
 from tkinter import colorchooser
@@ -27,8 +26,8 @@ from .widgets import (
     CARD_SUB, CHART_EMPTY_AXIS, CHART_LABEL, DIM, DIVIDER, ERROR_TEXT, FEED_OK, FIELD_BG, FONT_NUM,
     FONT_UI, GREEN, GRID, GRID_SOFT, HEART_GLOW_1, HEART_GLOW_2, HEART_IDLE_1, HEART_IDLE_2,
     HEART_IDLE_3, INPUT_DISABLED_BG, INPUT_ERROR_BORDER, LOG_BG, LOG_INFO, LOG_SELECT, LOG_TIME,
-    MUTED, NUM_OFF, NUM_STALE, ORANGE, PANEL, PANEL_2, PILL_LIVE_FG, PILL_OFF_FILL, PILL_OFF_FG,
-    PILL_OFF_OUTLINE, PRESET_COLORS, RED, SOFT_LABEL, SUCCESS_TEXT, SWATCH_OUTLINE, SWATCH_OUTLINE_HOVER, TEXT,
+    MUTED, NUM_OFF, NUM_STALE, ORANGE, PANEL, PANEL_2, PRESET_COLORS, RED, SOFT_LABEL, SUCCESS_TEXT,
+    SWATCH_OUTLINE, SWATCH_OUTLINE_HOVER, TEXT,
     TEXT_SOFT, TIP_ACCENT, TIP_MUTED, UNIT_OFF, URL_FG, URL_OFF, WARN_TEXT, ZONE_IDLE, ZONE_LIVE,
 )
 
@@ -101,7 +100,6 @@ class HeartCard(tk.Frame):
         self._history: list[tuple[float, int]] = []
         self._clock_offset = 0.0
         self._window = 60.0
-        self._pill_font = tkfont.Font(font=W.num_font(8, "bold"))
 
     def _source_info(self, snap: dict[str, Any]) -> tuple[str, str]:
         recv = snap.get("receiver", {})
@@ -333,7 +331,16 @@ class HeartCard(tk.Frame):
         c.create_line(plot_l, plot_b, plot_r, plot_b, fill=axis_col, width=1)
 
         # 按时间分段：仅在信号中段形成明显缺口时断开；常规采样周期内始终连成折线
-        segments = split_segments(pts)
+        segments = split_segments(pts, stale_seconds=snap.get("staleSeconds"))
+        # 实时状态下把首/尾读数水平保持到画布两侧：手环上报稀疏（未开运动模式约
+        # 20 秒一包）时，曲线不会随时间回缩而在左右两端露出空白块
+        if live and segments:
+            head_seg = segments[0]
+            if head_seg[0][0] > t0 + 0.05:
+                head_seg.insert(0, (t0, head_seg[0][1]))
+            tail_seg = segments[-1]
+            if tail_seg[-1][0] < t_now - 0.05:
+                tail_seg.append((t_now, tail_seg[-1][1]))
 
         area_col = W.mix(CARD, RED, 0.10) if live else W.mix(CARD, RED, 0.06)
         for seg in segments:
@@ -363,7 +370,22 @@ class HeartCard(tk.Frame):
                     flat.extend((px, py))
                 c.create_line(flat, fill=col, width=scf(2.0), capstyle=tk.ROUND, joinstyle=tk.ROUND)
 
-        # 最新采样点、最新数值胶囊与状态提示
+        # 采样点轻量标记：每个真实采样在折线上以同色系小圆点呈现，点密集时自动缩小
+        n_pts = len(pts)
+        if n_pts >= 2:
+            gap_px = max(1.0, (x_of(pts[-1][0]) - x_of(pts[0][0])) / (n_pts - 1))
+        else:
+            gap_px = scf(28.0)
+        dot_r = max(scf(0.95), min(scf(2.0), max(scf(0.9), gap_px * 0.24)))
+        for ts, val in pts:
+            dx, dy = x_of(ts), y_of(val)
+            frac = max(0.0, min(1.0, (dx - plot_l) / plot_w))
+            dcol = W.mix(RED, ORANGE, frac)
+            if not live:
+                dcol = W.mix(CARD, dcol, 0.58)
+            c.create_oval(dx - dot_r, dy - dot_r, dx + dot_r, dy + dot_r, fill=dcol, outline="")
+
+        # 最新采样点：在最后一个采样位置做轻微强调（不附加文字标签）
         last_ts, last_val = pts[-1]
         lx, ly = x_of(last_ts), y_of(last_val)
         if live:
@@ -373,25 +395,6 @@ class HeartCard(tk.Frame):
         else:
             r3 = scf(3.5)
             c.create_oval(lx - r3, ly - r3, lx + r3, ly + r3, fill=CARD, outline=AMBER, width=scf(1.6))
-        pill_text = f"{int(round(last_val))} BPM"
-        pill_w = self._pill_font.measure(pill_text) + sc(14)
-        pill_h = scf(17.0)
-        px = max(plot_l + sc(1), min(plot_r - pill_w - sc(1), lx - pill_w / 2))
-        py = ly - pill_h - sc(6)
-        if py < plot_t - sc(2):
-            py = min(plot_b - pill_h - sc(2), ly + sc(6))
-        if live:
-            fill_c, outline_c, fg_c = W.mix(CARD, RED, 0.16), W.mix(CARD, RED, 0.75), PILL_LIVE_FG
-        else:
-            fill_c, outline_c, fg_c = PILL_OFF_FILL, PILL_OFF_OUTLINE, PILL_OFF_FG
-        W.round_rect(c, px, py, px + pill_w, py + pill_h, pill_h / 2, fill=fill_c, outline=outline_c, width=1)
-        c.create_text(px + pill_w / 2, py + pill_h / 2, text=pill_text, font=W.num_font(8, "bold"), fill=fg_c)
-        if not live:
-            recv = (snap.get("receiver") or {}).get("state", "")
-            c.create_text(
-                plot_l + sc(4), plot_t - sc(1), text="接收异常" if recv == "error" else "信号中断",
-                anchor="nw", font=W.ui_font(7, "bold"), fill=AMBER,
-            )
 
 
 # =========================================================================== 状态与广播卡片
@@ -968,13 +971,14 @@ class DisplayPanel(tk.Frame):
         self._build_slider(grad_body, "gradientAngle", "渐变角度", 0, 180, lambda v: f"{v}°")
 
         # ---------------- 右列：展示版式 / 字体与字号 / 背景与光效
-        _, layout_body = self._subcard(right, "展示版式", "5 种直播叠加样式")
+        _, layout_body = self._subcard(right, "展示版式", "6 种直播叠加样式")
         lg = tk.Frame(layout_body, bg=CARD_SUB)
         lg.pack(fill="x")
         layout_meta = (
             ("glass", "玻璃卡片", "磨砂质感"),
             ("overlay", "纯净叠加", "无底板"),
-            ("minimal", "极简数字", "只留数字"),
+            ("minimal", "极简数字", "数字+单位"),
+            ("solo", "纯数字", "只剩数字"),
             ("ring", "能量光环", "环形进度"),
             ("ecg", "心电监护", "心率曲线"),
         )

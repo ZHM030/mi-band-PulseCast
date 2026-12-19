@@ -105,14 +105,23 @@ class GuiTests(unittest.TestCase):
         pts, _t_now = card._chart_points(time.time())
         self.assertGreaterEqual(len(pts), 2)
         self.assertTrue(all(v in hist_vals for _, v in pts))
-        # 图中已绘制最新数值胶囊（如“79 BPM”）与时间/心率刻度
+        # 图中只保留时间/心率刻度，不再绘制“xx BPM”数值胶囊
         texts = [
             card.canvas.itemcget(i, "text")
             for i in card.canvas.find_all()
             if card.canvas.type(i) == "text"
         ]
-        self.assertTrue(any(re.match(r"^\d+ BPM$", t) for t in texts), texts)
+        self.assertFalse(any(re.match(r"^\d+ BPM$", t) for t in texts), texts)
         self.assertTrue(any(re.match(r"^\d{2}:\d{2}:\d{2}$", t) for t in texts), texts)
+        # 每个采样点都以小圆点呈现在折线上
+        dots = []
+        for i in card.canvas.find_all():
+            if card.canvas.type(i) != "oval":
+                continue
+            x0, y0, x1, y1 = card.canvas.coords(i)
+            if x1 - x0 <= widgets_mod.scf(6.5) and y0 >= widgets_mod.sc(118):
+                dots.append(i)
+        self.assertGreaterEqual(len(dots), len(pts), "采样点未在折线上以小圆点呈现")
         # 采样点已通过平滑曲线连成折线（每个子段包含多个插值坐标）
         curve_lines = [
             card.canvas.coords(i)
@@ -149,7 +158,7 @@ class GuiTests(unittest.TestCase):
             if card.canvas.type(i) == "text"
         ]
         self.assertIn("信号中断", texts)
-        self.assertIn("94 BPM", texts)
+        self.assertFalse(any(re.match(r"^\d+ BPM$", t) for t in texts), texts)
         self.assertEqual(card._empty_chart_text(card._snap), "信号中断 · 等待心率恢复")
         # 稀疏采样（约 10 秒一包）同样应连成平滑折线，而不是只剩孤立点
         stale_lines = [
@@ -159,10 +168,82 @@ class GuiTests(unittest.TestCase):
         ]
         self.assertTrue(stale_lines, "稀疏采样未连接成平滑折线")
 
+    def test_heart_chart_connects_gap_within_stale_timeout(self) -> None:
+        card = self.app.heart_card
+        self.app.toggle_run()  # 停止演示数据，改用手工构造的快照
+        pump(self.app, 0.6)
+        now = time.time()
+
+        def curve_lines() -> list:
+            return [
+                card.canvas.coords(i)
+                for i in card.canvas.find_all()
+                if card.canvas.type(i) == "line" and len(card.canvas.coords(i)) >= 18
+            ]
+
+        # 4 个采样点中间有 25 秒空洞：超时时间 60 秒内应连成 3 段平滑子曲线（不断开）
+        base = {
+            "bpm": 92, "live": True, "stale": False, "demo": False,
+            "receiver": {"state": "receiving", "message": "已接收心率"},
+            "serverTime": now, "historyWindow": 60, "staleSeconds": 60,
+            "history": [[now - 50, 80], [now - 49, 82], [now - 24, 90], [now - 23, 92]],
+            "stats": {"count": 4, "max": 92, "min": 80, "avg": 86.0},
+        }
+        # 4 个原始采样 + 左右两端各 1 段水平保持 = 5 段平滑子曲线（不断开）
+        card.update_state(base)
+        self.assertEqual(len(curve_lines()), 5, "超时时间内的稀疏采样应连续连接")
+        # 超时时间缩短为 15 秒：同一空洞超过超时时间，视为信号中断；
+        # 两段各 2 个原始采样，前后各带 1 段水平保持，共 4 段子曲线
+        card.update_state(dict(base, staleSeconds=15))
+        self.assertEqual(len(curve_lines()), 4, "超过超时时间的空洞应断开")
+
+    def test_heart_chart_holds_edges_for_sparse_samples(self) -> None:
+        card = self.app.heart_card
+        self.app.toggle_run()  # 停止演示数据，使用 20 秒一包的稀疏快照
+        pump(self.app, 0.6)
+        now = time.time()
+
+        def curve_x_range() -> tuple[float, float]:
+            xs: list[float] = []
+            for i in card.canvas.find_all():
+                if card.canvas.type(i) != "line":
+                    continue
+                coords = card.canvas.coords(i)
+                if len(coords) >= 18:
+                    xs.extend(coords[0::2])
+            return min(xs), max(xs)
+
+        base = {
+            "bpm": 68, "live": True, "stale": False, "demo": False,
+            "receiver": {"state": "receiving", "message": "已接收心率"},
+            "serverTime": now, "historyWindow": 60, "staleSeconds": 30,
+            "history": [[now - 53, 76], [now - 33, 70], [now - 13, 68]],
+            "stats": {"count": 3, "max": 76, "min": 68, "avg": 71.3},
+        }
+        cw = card.canvas.winfo_width()
+        w = max(widgets_mod.sc(340), cw if cw > 10 else widgets_mod.sc(368))
+        plot_l, plot_r = widgets_mod.sc(30.0), w - widgets_mod.sc(12.0)
+
+        # 实时：首尾读数水平保持到画布两侧，稀疏上报时曲线仍铺满整个窗口
+        card.update_state(base)
+        xmin, xmax = curve_x_range()
+        self.assertAlmostEqual(xmin, plot_l, delta=1.5)
+        self.assertAlmostEqual(xmax, plot_r, delta=1.5)
+
+        # 超时中断（非实时）：不再向两侧保持，曲线止于最后采样点
+        stale = dict(base, live=False, stale=True, receiver={"state": "stale", "message": "信号中断"})
+        card.update_state(stale)
+        _xmin, xmax2 = curve_x_range()
+        self.assertLess(xmax2, plot_r - widgets_mod.sc(20))
+
     def test_display_sync_gui_and_external(self) -> None:
         panel = self.app.display_panel
         self.assertEqual(panel.display, self.ctrl.config()["display"])
         self.assertTrue(panel.preset_cards["crimson"].is_selected())
+        self.assertEqual(
+            set(panel.layout_tiles.keys()),
+            {"glass", "overlay", "minimal", "solo", "ring", "ecg"},
+        )
 
         # 1) GUI 点击预设 -> 后端落盘 + 选中态刷新（此前 bug：面板被空快照重置回默认）
         self.app.apply_preset("aurora")
@@ -193,6 +274,13 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(saved["glow"], 80)
         self.assertFalse(panel.toggles["showWave"].get())
         self.assertTrue(panel.layout_tiles["ecg"].is_selected())
+
+        # 3b) 新增“纯数字”版式：点击落盘并刷新选中态
+        panel._on_layout_click("solo")
+        pump(self.app, 0.5)
+        self.assertEqual(self.ctrl.config()["display"]["layout"], "solo")
+        self.assertTrue(panel.layout_tiles["solo"].is_selected())
+        self.assertFalse(panel.layout_tiles["ecg"].is_selected())
 
         # 4) 自定义颜色 -> 预设标记为 custom，外部改色 -> 卡片取消选中
         panel._apply_color("primary", "#12AB34")
@@ -368,6 +456,39 @@ class GuiTests(unittest.TestCase):
         self.assertFalse(self.ctrl.workout.active)
         self.assertEqual(len(self.ctrl.workout.history()), 1)
         self.assertIn("未采集到有效心率", panel.start_hint.cget("text"))
+
+    def test_workout_report_fills_vertical_space(self) -> None:
+        app = self.app
+        app.geometry("1280x900+0+0")
+        pump(app, 0.4)
+        app.show_tab("workout")
+        pump(app, 0.3)
+        panel = app.workout_panel
+        panel.start_selected()
+        pump(app, 1.2)
+        panel.stop_active()
+        pump(app, 0.7)
+        rv = panel.report_view
+        self.assertTrue(rv.content.winfo_ismapped())
+        # 宽布局下报告内容撑满视口：底部说明贴近底边，不再留下大块空白
+        self.assertAlmostEqual(rv.content.winfo_height(), rv.wrap.winfo_height(), delta=2)
+        self.assertGreaterEqual(rv.content.winfo_height(), rv.scroll.canvas.winfo_height() - widgets_mod.sc(20))
+        foot_bottom = rv.foot_lbl.winfo_y() + rv.foot_lbl.winfo_height()
+        self.assertGreaterEqual(foot_bottom, rv.content.winfo_height() - widgets_mod.sc(10))
+        # 多出的纵向空间交给心率曲线区：卡片与画布都明显高于原始最小高度
+        self.assertGreater(rv.chart_card.winfo_height(), rv.chart_card.winfo_reqheight() + widgets_mod.sc(20))
+        self.assertGreater(rv.chart.winfo_height(), widgets_mod.sc(70))
+
+        # 窗口变窄后左右卡片纵向堆叠、内容超过视口：恢复最小曲线高度并可滚动到底
+        app.geometry("1240x860+0+0")
+        pump(app, 0.7)
+        self.assertTrue(rv._narrow)
+        self.assertTrue(rv.scroll.vsb.winfo_ismapped())
+        self.assertGreater(rv.scroll.inner.winfo_height(), rv.scroll.canvas.winfo_height())
+        self.assertLessEqual(rv.chart.winfo_height(), widgets_mod.sc(64) + 2)
+        rv.scroll.canvas.yview_moveto(1.0)
+        pump(app, 0.2)
+        self.assertGreater(rv.scroll.canvas.yview()[0], 0.0)
 
     def test_theme_cycle_light_dark_system(self) -> None:
         app = self.app
