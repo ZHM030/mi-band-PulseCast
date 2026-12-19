@@ -20,7 +20,15 @@ from unittest import mock
 from pulsecast import paths as paths_mod
 from pulsecast import widgets as widgets_mod
 from pulsecast.chart import gap_limit, smooth_path, smooth_steps, split_segments
-from pulsecast.config import APP_DEFAULTS, ConfigManager, normalize_mac, validate_receiver, validate_server
+from pulsecast.config import (
+    APP_DEFAULTS,
+    FLOATING_DEFAULTS,
+    ConfigManager,
+    normalize_mac,
+    validate_floating,
+    validate_receiver,
+    validate_server,
+)
 from pulsecast.controller import PulseController
 from pulsecast.receiver import (
     BleReceiver,
@@ -173,6 +181,128 @@ class ConfigTests(unittest.TestCase):
             # 恢复默认
             d = cm2.reset_display()
             self.assertEqual(d, DISPLAY_DEFAULTS)
+
+    def test_floating_config_defaults_validation_and_persistence(self) -> None:
+        # 悬浮窗默认关闭、默认置顶、未锁定、360×176、位置自动
+        self.assertEqual(APP_DEFAULTS["floating"], FLOATING_DEFAULTS)
+        self.assertEqual(FLOATING_DEFAULTS, {
+            "enabled": False, "topmost": True, "locked": False,
+            "width": 360, "height": 176, "x": None, "y": None,
+        })
+        base = dict(FLOATING_DEFAULTS)
+        # 尺寸越界会被夹到 160×80 – 1280×900；布尔化开关
+        out = validate_floating({"enabled": 1, "topmost": 0, "locked": "yes", "width": 10, "height": 99999}, base)
+        self.assertEqual((out["width"], out["height"]), (160, 900))
+        self.assertTrue(out["enabled"])
+        self.assertFalse(out["topmost"])
+        self.assertTrue(out["locked"])
+        # 非法尺寸/坐标被忽略（保留原值），非法布尔字符串外的合法数字可用；x/y 允许 None 清除
+        out = validate_floating({"width": "bad", "height": True, "x": "abc", "y": 88.6}, base)
+        self.assertEqual((out["width"], out["height"]), (360, 176))
+        self.assertIsNone(out["x"])
+        self.assertEqual(out["y"], 89)
+        self.assertEqual(validate_floating({"x": 120, "y": 40}, base)["x"], 120)
+        self.assertEqual(validate_floating({"x": 120}, base)["y"], None)
+        self.assertIsNone(validate_floating({"x": None, "y": ""}, base)["x"])
+        self.assertIsNone(validate_floating({"x": None, "y": ""}, base)["y"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cfg.json"
+            cm = ConfigManager(path)
+            self.assertEqual(cm.get_floating(), FLOATING_DEFAULTS)
+            saved = cm.update_floating({"enabled": True, "topmost": False, "width": 420, "height": 210, "x": 100, "y": 60})
+            self.assertEqual(saved, {
+                "enabled": True, "topmost": False, "locked": False,
+                "width": 420, "height": 210, "x": 100, "y": 60,
+            })
+            saved = cm.update_floating({"locked": True, "width": 150, "unknown": 1})
+            self.assertEqual(saved["locked"], True)
+            self.assertEqual(saved["width"], 160)
+            self.assertEqual(saved["x"], 100)
+            # 重新加载后保持一致
+            cm2 = ConfigManager(path)
+            self.assertEqual(cm2.get_floating(), saved)
+            # 损坏/缺失 floating 字段时按默认补齐
+            path.write_text(json.dumps({"floating": {"width": "x", "enabled": "no"}}), encoding="utf-8")
+            cm3 = ConfigManager(path)
+            fl = cm3.get_floating()
+            self.assertEqual((fl["width"], fl["height"]), (360, 176))
+            self.assertTrue(fl["enabled"])
+
+    def test_floating_renderer_all_layouts_and_hover_chrome(self) -> None:
+        from pulsecast.floating import render_floating
+        now = time.time()
+        hist = [[now - 45 + i, 72 + int(8 * ((i % 11) - 5) / 5.0)] for i in range(46)]
+        snap = {
+            "bpm": 78, "live": True, "demo": False, "stale": False,
+            "receiver": {"state": "receiving"}, "serverTime": now,
+            "historyWindow": 60, "staleSeconds": 30, "history": hist,
+        }
+        for layout in ("glass", "overlay", "minimal", "solo", "ring", "ecg"):
+            disp = apply_preset(DISPLAY_DEFAULTS, "aurora")
+            disp["layout"] = layout
+            img = render_floating(disp, snap, 360, 176, now=now)
+            self.assertEqual(img.size, (360, 176))
+            self.assertEqual(img.mode, "RGBA")
+            # 透明区域是真正的零 Alpha（逐像素透明），不再使用色键底色
+            self.assertEqual(img.getpixel((0, 0))[3], 0)
+            alpha = img.getchannel("A")
+            self.assertIsNotNone(alpha.getbbox())
+            # 存在半透明边缘像素（抗锯齿 / 柔和阴影），并非二值抠图
+            vals = set(alpha.getdata())
+            self.assertTrue(any(0 < v < 255 for v in vals), layout)
+            # 空数据 / 隐藏实时心率 / 离线状态也可正常渲染
+            for bad_snap in ({}, {"bpm": None, "live": False, "receiver": {"state": "stopped"}}):
+                img2 = render_floating(disp, bad_snap, 360, 176, now=now)
+                self.assertEqual(img2.size, (360, 176))
+                self.assertEqual(img2.mode, "RGBA")
+            hidden = dict(disp, showData=False)
+            self.assertEqual(render_floating(hidden, snap, 360, 176, now=now).size, (360, 176))
+
+        disp = apply_preset(DISPLAY_DEFAULTS, "crimson")
+        base = render_floating(disp, snap, 360, 176, hover=False, now=now)
+        hovered = render_floating(disp, snap, 360, 176, hover=True, locked=False, topmost=True, now=now)
+        hovered_locked = render_floating(disp, snap, 360, 176, hover=True, locked=True, topmost=True, now=now)
+
+        def diff(a, b, box):
+            x1, y1, x2, y2 = box
+            return sum(1 for y in range(y1, y2) for x in range(x1, x2) if a.getpixel((x, y)) != b.getpixel((x, y)))
+
+        # 悬停后右上角出现“置顶 / 锁定”工具栏
+        self.assertGreater(diff(base, hovered, (245, 4, 354, 34)), 500)
+        # 未锁定时右下角出现缩放手柄；锁定后手柄消失
+        self.assertGreater(diff(hovered, hovered_locked, (334, 152, 359, 175)), 12)
+
+    def test_floating_rgba_antialias_and_meta_layout_alignment(self) -> None:
+        from pulsecast.floating import _Art, _meta_layout
+        # 圆角矩形边缘：预乘缩放 + 反预乘后应为带前景色的半透明像素，无黑边 / 锯齿
+        art = _Art(64, 40)
+        layer = art.new_layer()
+        art.rounded(layer, (8, 8, 56, 32), 8, fill=(255, 70, 96), alpha=1.0)
+        art.composite(layer)
+        img = art.finalize()
+        self.assertEqual(img.mode, "RGBA")
+        self.assertEqual(img.size, (64, 40))
+        self.assertEqual(img.getpixel((0, 0))[3], 0)
+        self.assertEqual(img.getpixel((32, 20)), (255, 70, 96, 255))
+        partials = []
+        for y in range(img.height):
+            for x in range(img.width):
+                r, g, b, a = img.getpixel((x, y))
+                if 10 <= a <= 245:
+                    partials.append((r, g, b, a))
+        self.assertGreater(len(partials), 20, "圆角边缘应有抗锯齿的半透明过渡")
+        self.assertTrue(all(r > 200 and b < 140 for r, g, b, a in partials), partials[:8])
+
+        # 元信息行：胶囊背景必须排在状态文字之后，文字位于胶囊正中，不再压到状态文字上
+        m = _meta_layout(100, 50, 40, 20, scale=1.0, align="l", zone_text_h=10)
+        status_end = 100 + 2 * 3.1 + 4.2 + 40
+        self.assertAlmostEqual(m["status_x"] + 40, status_end)
+        self.assertGreater(m["zone_rect"][0], status_end, "胶囊不能左移压到状态文字")
+        self.assertAlmostEqual(m["sep_x"], status_end + 7.5)
+        pill_cx = (m["zone_rect"][0] + m["zone_rect"][2]) / 2.0
+        self.assertAlmostEqual(pill_cx, m["zone_text_x"] + 10.0, places=5)
+        self.assertAlmostEqual((m["zone_rect"][1] + m["zone_rect"][3]) / 2.0, 50.0, places=5)
 
     def test_normalize_display(self) -> None:
         d = normalize_display({

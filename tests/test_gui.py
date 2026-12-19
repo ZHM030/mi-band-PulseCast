@@ -12,9 +12,11 @@ import re
 import socket
 import tempfile
 import time
+import sys
 import tkinter as tk
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from pulsecast import gui as gui_mod
@@ -489,6 +491,150 @@ class GuiTests(unittest.TestCase):
         rv.scroll.canvas.yview_moveto(1.0)
         pump(app, 0.2)
         self.assertGreater(rv.scroll.canvas.yview()[0], 0.0)
+
+    def test_desktop_floating_window_sync_drag_resize_lock(self) -> None:
+        from pulsecast.floating import KEY_COLOR, toolbar_rects
+        app = self.app
+        app.show_tab("receiver")
+        pump(app, 0.3)
+        hc = app.heart_card
+        self.assertFalse(hc.sw_float.get())
+        self.assertTrue(hc.sw_topmost.get())
+        self.assertIsNone(app.floating_window)
+        scale = widgets_mod.UI_SCALE
+
+        # 1) 实时心率栏开关打开桌面悬浮窗
+        hc.sw_float._toggle()
+        pump(app, 0.8)
+        self.assertTrue(self.ctrl.config()["floating"]["enabled"])
+        fw = app.floating_window
+        self.assertIsNotNone(fw)
+        win = fw.win
+        self.assertTrue(win.winfo_ismapped())
+        self.assertTrue(win.overrideredirect())
+        self.assertTrue(bool(win.wm_attributes("-topmost")))
+        if sys.platform == "win32":
+            from PIL import Image as _PILImage
+            self.assertTrue(fw._layered, "Windows 下应使用逐像素 Alpha 分层窗口")
+            try:
+                transparent_key = str(win.wm_attributes("-transparentcolor")).lower()
+            except tk.TclError:
+                transparent_key = ""
+            self.assertNotEqual(transparent_key, KEY_COLOR.lower(), "分层模式下不应再设置色键透明")
+            import ctypes
+            hwnd = ctypes.windll.user32.GetAncestor(win.winfo_id(), 2)
+            ex = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
+            self.assertTrue(ex & 0x00080000, "顶层窗口应具备 WS_EX_LAYERED")
+            self.assertIsInstance(fw._photo, _PILImage.Image)
+            self.assertEqual(fw._photo.mode, "RGBA")
+        self.assertEqual(win.winfo_width(), int(round(360 * scale)))
+        self.assertEqual(win.winfo_height(), int(round(176 * scale)))
+        self.assertIsNotNone(fw._photo)
+        self.assertEqual(fw._display["layout"], self.ctrl.config()["display"]["layout"])
+
+        # 2) 样式同步：显示设置 / 页面编辑器改动后悬浮窗读取同一显示配置
+        self.ctrl.update_display({"layout": "solo", "primary": "#22D3EE", "preset": "custom"})
+        pump(app, 0.5)
+        self.assertEqual(fw._display["layout"], "solo")
+        self.assertEqual(fw._display["primary"], "#22D3EE")
+
+        def ev(lx: float, ly: float, root: tuple[int, int] | None = None) -> SimpleNamespace:
+            px, py = int(round(lx * scale)), int(round(ly * scale))
+            rx, ry = root if root is not None else (win.winfo_rootx(), win.winfo_rooty())
+            return SimpleNamespace(x=px, y=py, x_root=rx + px, y_root=ry + py)
+
+        # 3) 悬停显示快捷按钮：点击“置顶”取消置顶并同步回卡片开关
+        fw._on_enter(SimpleNamespace())
+        pump(app, 0.25)
+        self.assertTrue(fw._hover)
+        rects = dict(toolbar_rects(*fw._size_logical))
+        x1, y1, x2, y2 = rects["topmost"]
+        fw._on_press(ev((x1 + x2) / 2, (y1 + y2) / 2))
+        pump(app, 0.4)
+        self.assertFalse(self.ctrl.config()["floating"]["topmost"])
+        self.assertFalse(hc.sw_topmost.get())
+        self.assertFalse(bool(win.wm_attributes("-topmost")))
+        # 卡片上的“窗口置顶”开关再次切回置顶
+        hc.sw_topmost._toggle()
+        pump(app, 0.4)
+        self.assertTrue(self.ctrl.config()["floating"]["topmost"])
+        self.assertTrue(bool(win.wm_attributes("-topmost")))
+        self.assertTrue(fw._fcfg["topmost"])
+
+        # 4) 点击“锁定”后禁止拖动（几何与配置位置均不变）
+        fw._on_enter(SimpleNamespace())
+        pump(app, 0.2)
+        rects = dict(toolbar_rects(*fw._size_logical))
+        x1, y1, x2, y2 = rects["locked"]
+        fw._on_press(ev((x1 + x2) / 2, (y1 + y2) / 2))
+        pump(app, 0.4)
+        self.assertTrue(self.ctrl.config()["floating"]["locked"])
+        w_log, h_log = fw._size_logical
+        self.assertNotEqual(fw._hit_test(w_log - 8, h_log - 8), "grip")
+        geo_before = win.winfo_geometry()
+        x_before, y_before = self.ctrl.config()["floating"]["x"], self.ctrl.config()["floating"]["y"]
+        start = ev(100, 80)
+        fw._on_press(start)
+        fw._on_drag(SimpleNamespace(x_root=start.x_root + int(70 * scale), y_root=start.y_root + int(45 * scale)))
+        fw._on_release(SimpleNamespace(x=start.x, y=start.y, x_root=start.x_root, y_root=start.y_root))
+        pump(app, 0.35)
+        self.assertEqual(win.winfo_geometry(), geo_before)
+        self.assertEqual((self.ctrl.config()["floating"]["x"], self.ctrl.config()["floating"]["y"]), (x_before, y_before))
+
+        # 5) 再次点击“锁定”解锁后拖动移动，位置写入配置
+        fw._on_enter(SimpleNamespace())
+        pump(app, 0.2)
+        rects = dict(toolbar_rects(*fw._size_logical))
+        x1, y1, x2, y2 = rects["locked"]
+        fw._on_press(ev((x1 + x2) / 2, (y1 + y2) / 2))
+        pump(app, 0.4)
+        self.assertFalse(self.ctrl.config()["floating"]["locked"])
+        rx0, ry0 = win.winfo_rootx(), win.winfo_rooty()
+        start = ev(100, 80)
+        dx, dy = int(120 * scale), int(80 * scale)
+        fw._on_press(start)
+        fw._on_drag(SimpleNamespace(x_root=start.x_root + dx, y_root=start.y_root + dy))
+        fw._on_release(SimpleNamespace(x=start.x + dx, y=start.y + dy, x_root=start.x_root + dx, y_root=start.y_root + dy))
+        pump(app, 0.55)
+        fl = self.ctrl.config()["floating"]
+        self.assertIsNotNone(fl["x"])
+        self.assertIsNotNone(fl["y"])
+        self.assertAlmostEqual(win.winfo_rootx() - rx0, dx, delta=int(3 * scale) + 1)
+        self.assertAlmostEqual(win.winfo_rooty() - ry0, dy, delta=int(3 * scale) + 1)
+
+        # 6) 拖右下角手柄缩放，尺寸写入配置；恢复默认大小
+        fw._on_enter(SimpleNamespace())
+        pump(app, 0.2)
+        wp, hp = win.winfo_width(), win.winfo_height()
+        gx, gy = (wp - int(8 * scale)) / scale, (hp - int(8 * scale)) / scale
+        gstart = ev(gx, gy)
+        rdx, rdy = int(100 * scale), int(50 * scale)
+        fw._on_press(gstart)
+        fw._on_drag(SimpleNamespace(x_root=gstart.x_root + rdx, y_root=gstart.y_root + rdy))
+        fw._on_release(SimpleNamespace(x=gstart.x + rdx, y=gstart.y + rdy, x_root=gstart.x_root + rdx, y_root=gstart.y_root + rdy))
+        pump(app, 0.55)
+        fl = self.ctrl.config()["floating"]
+        self.assertAlmostEqual(fl["width"], 460, delta=2)
+        self.assertAlmostEqual(fl["height"], 226, delta=2)
+        self.assertAlmostEqual(win.winfo_width(), 460 * scale, delta=3)
+        app.reset_floating_size()
+        pump(app, 0.5)
+        fl = self.ctrl.config()["floating"]
+        self.assertEqual((fl["width"], fl["height"]), (360, 176))
+        self.assertAlmostEqual(win.winfo_width(), 360 * scale, delta=3)
+
+        # 7) 隐藏与重新显示：保留尺寸和位置
+        hc.sw_float._toggle()
+        pump(app, 0.45)
+        self.assertFalse(self.ctrl.config()["floating"]["enabled"])
+        self.assertFalse(win.winfo_ismapped())
+        self.assertFalse(hc.sw_float.get())
+        app.set_floating_option("enabled", True)
+        pump(app, 0.6)
+        self.assertTrue(win.winfo_ismapped())
+        self.assertTrue(hc.sw_float.get())
+        self.assertEqual(self.ctrl.config()["floating"]["x"], fl["x"])
+        self.assertEqual(self.ctrl.config()["floating"]["y"], fl["y"])
 
     def test_theme_cycle_light_dark_system(self) -> None:
         app = self.app

@@ -316,6 +316,10 @@ class PulseController:
         self.state.notify()
         return display
 
+    def update_floating(self, partial: dict[str, Any]) -> dict[str, Any]:
+        """保存桌面悬浮窗设置（显示 / 置顶 / 锁定 / 尺寸 / 位置）。"""
+        return self.cm.update_floating(partial)
+
     def apply_preset(self, preset_id: str) -> dict[str, Any]:
         if preset_id not in PRESETS:
             raise ValueError("未知的主题预设")

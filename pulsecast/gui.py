@@ -66,13 +66,26 @@ def _nice_step(raw: float) -> float:
 
 # =========================================================================== 实时心率卡片
 class HeartCard(tk.Frame):
-    def __init__(self, master: tk.Misc):
+    def __init__(self, master: tk.Misc, app: "PulseCastApp | None" = None):
         super().__init__(master, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        self.app = app
         head = tk.Frame(self, bg=CARD)
         head.pack(fill="x", padx=sc(18), pady=(sc(14), 0))
         tk.Label(head, text="实时心率", font=W.ui_font(11, "bold"), fg=TEXT, bg=CARD).pack(side="left")
         self.source_lbl = tk.Label(head, text="等待数据", font=W.ui_font(8), fg=MUTED, bg=CARD)
         self.source_lbl.pack(side="right")
+
+        # 桌面悬浮窗开关：是否显示悬浮窗 / 窗口置顶（与悬浮窗悬停快捷按钮、右键菜单双向同步）
+        ctrl = tk.Frame(head, bg=CARD)
+        ctrl.pack(side="right", padx=(sc(4), sc(10)))
+        for title, attr, cmd in (
+            ("悬浮窗", "sw_float", self._on_float_toggle),
+            ("置顶", "sw_topmost", self._on_topmost_toggle),
+        ):
+            tk.Label(ctrl, text=title, font=W.ui_font(8), fg=MUTED, bg=CARD).pack(side="left")
+            sw = W.ToggleSwitch(ctrl, value=(attr == "sw_topmost"), command=cmd, bg=CARD)
+            sw.pack(side="left", padx=(sc(4), sc(8)))
+            setattr(self, attr, sw)
 
         self.canvas = tk.Canvas(self, bg=CARD, height=sc(204), highlightthickness=0, bd=0)
         self.canvas.pack(fill="x", padx=sc(6), pady=(sc(2), 0))
@@ -100,6 +113,23 @@ class HeartCard(tk.Frame):
         self._history: list[tuple[float, int]] = []
         self._clock_offset = 0.0
         self._window = 60.0
+
+    def _on_float_toggle(self, value: bool) -> None:
+        if self.app is not None:
+            self.app.set_floating_option("enabled", bool(value))
+
+    def _on_topmost_toggle(self, value: bool) -> None:
+        if self.app is not None:
+            self.app.set_floating_option("topmost", bool(value))
+
+    def sync_floating(self, fcfg: dict[str, Any]) -> None:
+        """同步悬浮窗开关状态到实时心率卡片（不触发回调）。"""
+        enabled = bool(fcfg.get("enabled", False))
+        topmost = bool(fcfg.get("topmost", True))
+        if self.sw_float.get() != enabled:
+            self.sw_float.set(enabled)
+        if self.sw_topmost.get() != topmost:
+            self.sw_topmost.set(topmost)
 
     def _source_info(self, snap: dict[str, Any]) -> tuple[str, str]:
         recv = snap.get("receiver", {})
@@ -1484,6 +1514,8 @@ class PulseCastApp(tk.Tk):
         self._theme_effective = "dark"
         self._last_theme_check = 0.0
         self.support_dialog: SupportDialog | None = None
+        self.floating_window: Any | None = None
+        self._floating_failed = False
 
         # 高 DPI：显式设置 Tk 字体缩放，使点数字体与像素布局按同一倍率放大
         try:
@@ -1714,7 +1746,7 @@ class PulseCastApp(tk.Tk):
         left.grid(row=0, column=0, sticky="nsew", padx=(0, sc(18)))
         left.grid_propagate(False)
         self.left_col = left
-        self.heart_card = HeartCard(left)
+        self.heart_card = HeartCard(left, self)
         self.heart_card.pack(fill="x")
         self.status_card = StatusCard(left, self)
         self.status_card.pack(fill="both", expand=True, pady=(sc(14), 0))
@@ -1797,6 +1829,11 @@ class PulseCastApp(tk.Tk):
                 except tk.TclError:
                     pass
                 setattr(self, attr, None)
+        try:
+            if self.floating_window is not None:
+                self.floating_window.destroy()
+        except Exception:
+            pass
         try:
             # 正在进行的运动记录在关闭时自动结束并保存，避免丢失本次数据
             if self.controller.workout.active:
@@ -1920,12 +1957,98 @@ class PulseCastApp(tk.Tk):
         if self._tick_n % 3 == 0:
             self._refresh_ui(now)
         self.heart_card.animate(now)
+        if self.floating_window is not None:
+            self.floating_window.animate(now)
         self._tick_n += 1
         self._tick_id = self.after(33, self._tick)
 
     def refresh_now(self) -> None:
         if not self._closing:
             self._refresh_ui(time.time())
+
+    # ------------------------------------------------------------------ 桌面悬浮窗
+    def set_floating_option(self, key: str, value: bool, log: bool = True) -> None:
+        """切换悬浮窗显示 / 置顶 / 锁定并持久化（实时心率卡片、悬停按钮与右键菜单共用）。"""
+        if self._closing:
+            return
+        if key == "enabled":
+            self._floating_failed = False
+        try:
+            saved = self.controller.update_floating({key: bool(value)})
+        except Exception as exc:  # noqa: BLE001
+            self.controller.state.log("error", f"保存悬浮窗设置失败：{exc}")
+            self.refresh_now()
+            return
+        if log:
+            message = ""
+            if key == "enabled":
+                if saved.get("enabled"):
+                    message = "桌面悬浮窗已显示：拖动可移动、右下角可缩放，鼠标悬停可置顶或锁定"
+                else:
+                    message = "桌面悬浮窗已隐藏"
+            elif key == "topmost":
+                message = "桌面悬浮窗已置顶" if saved.get("topmost") else "桌面悬浮窗已取消置顶"
+            elif key == "locked":
+                message = "桌面悬浮窗位置已锁定（禁止拖动与缩放）" if saved.get("locked") else "桌面悬浮窗位置已解锁"
+            if message:
+                self.controller.state.log("info", message)
+        self.heart_card.sync_floating(saved)
+        self.refresh_now()
+
+    def save_floating_geometry(self, partial: dict[str, Any]) -> None:
+        """保存悬浮窗拖拽后的位置或缩放后的尺寸（不写日志，避免拖动时刷屏）。"""
+        if self._closing:
+            return
+        try:
+            saved = self.controller.update_floating(partial)
+        except Exception as exc:  # noqa: BLE001
+            self.controller.state.log("error", f"保存悬浮窗位置/大小失败：{exc}")
+            return
+        self.heart_card.sync_floating(saved)
+        self.refresh_now()
+
+    def reset_floating_size(self) -> None:
+        """悬浮窗恢复默认大小 360×176，并在必要时把它拉回屏幕可见范围。"""
+        if self._closing:
+            return
+        w0, h0 = 360, 176
+        cfg = self.controller.config().get("floating") or {}
+        partial: dict[str, Any] = {"width": w0, "height": h0}
+        if cfg.get("x") is not None and cfg.get("y") is not None:
+            try:
+                sw = self.winfo_screenwidth() / W.UI_SCALE
+                sh = self.winfo_screenheight() / W.UI_SCALE
+                partial["x"] = int(max(0, min(sw - w0, float(cfg["x"]))))
+                partial["y"] = int(max(0, min(sh - h0, float(cfg["y"]))))
+            except (TypeError, ValueError, tk.TclError):
+                pass
+        try:
+            saved = self.controller.update_floating(partial)
+        except Exception as exc:  # noqa: BLE001
+            self.controller.state.log("error", f"恢复悬浮窗默认大小失败：{exc}")
+            return
+        self.controller.state.log("info", "桌面悬浮窗已恢复默认大小（360×176）")
+        self.heart_card.sync_floating(saved)
+        self.refresh_now()
+
+    def _sync_floating(self, snap: dict[str, Any], cfg: dict[str, Any]) -> None:
+        fcfg = cfg.get("floating") or {}
+        self.heart_card.sync_floating(fcfg)
+        if fcfg.get("enabled"):
+            if self.floating_window is None:
+                if self._floating_failed:
+                    return
+                try:
+                    from .floating import FloatingHeartWindow
+                    self.floating_window = FloatingHeartWindow(self)
+                except Exception as exc:  # noqa: BLE001
+                    self._floating_failed = True
+                    self.controller.state.log("error", f"创建桌面悬浮窗失败：{exc}")
+                    return
+            display = snap.get("display") or cfg.get("display") or {}
+            self.floating_window.apply(snap, display, fcfg)
+        elif self.floating_window is not None:
+            self.floating_window.hide()
 
     def _sync_run_buttons(self, snap: dict[str, Any]) -> None:
         running = bool(snap.get("running"))
@@ -2024,6 +2147,7 @@ class PulseCastApp(tk.Tk):
         self._sync_theme_button()
 
         self.heart_card.update_state(snap)
+        self._sync_floating(snap, cfg)
         self.status_card.update_state(snap, cfg)
         self._refresh_pills(snap)
         self._sync_run_buttons(snap)

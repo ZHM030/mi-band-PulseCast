@@ -19,6 +19,19 @@ CONFIG_PATH = BASE_DIR / "pulsecast_config.json"
 LEGACY_MAC_PATH = BASE_DIR / "mac.txt"
 PLACEHOLDER_MAC = "A1:B2:C3:D4:E5:F6"
 
+# 桌面透明悬浮窗设置：是否显示、窗口置顶、位置锁定、逻辑尺寸与逻辑坐标（None = 首次自动定位）
+FLOATING_DEFAULTS: dict[str, Any] = {
+    "enabled": False,
+    "topmost": True,
+    "locked": False,
+    "width": 360,
+    "height": 176,
+    "x": None,
+    "y": None,
+}
+FLOATING_MIN_W, FLOATING_MIN_H = 160, 80
+FLOATING_MAX_W, FLOATING_MAX_H = 1280, 900
+
 APP_DEFAULTS: dict[str, Any] = {
     "receiver": {
         "mac": "",              # 空字符串 = 自动锁定首个有效的小米手环
@@ -38,6 +51,7 @@ APP_DEFAULTS: dict[str, Any] = {
     "logging": {
         "live_hr": False,       # 是否在运行日志逐条记录实时心率数据（默认关闭，避免淹没关键日志）
     },
+    "floating": copy.deepcopy(FLOATING_DEFAULTS),
     "workout": {
         "profile": copy.deepcopy(DEFAULT_PROFILE),  # 年龄 / 身高 / 体重 / 静息心率，用于热量与训练效果估算
     },
@@ -144,6 +158,37 @@ def validate_workout(raw: dict[str, Any] | None, base: dict[str, Any] | None = N
     return out
 
 
+def validate_floating(raw: dict[str, Any] | None, base: dict[str, Any] | None = None) -> dict[str, Any]:
+    """规整桌面悬浮窗配置：开关布尔化，尺寸限制在可用区间，坐标允许 None 或整数。"""
+    src = raw if isinstance(raw, dict) else {}
+    out = copy.deepcopy(base or FLOATING_DEFAULTS)
+    for key in ("enabled", "topmost", "locked"):
+        if key in src:
+            out[key] = bool(src[key])
+    for key, (lo, hi) in (("width", (FLOATING_MIN_W, FLOATING_MAX_W)), ("height", (FLOATING_MIN_H, FLOATING_MAX_H))):
+        if key in src:
+            try:
+                if isinstance(src[key], bool):
+                    raise ValueError
+                n = int(round(float(src[key])))
+            except (TypeError, ValueError):
+                continue
+            out[key] = max(lo, min(hi, n))
+    for key in ("x", "y"):
+        if key in src:
+            v = src[key]
+            if v is None or v == "":
+                out[key] = None
+                continue
+            try:
+                if isinstance(v, bool):
+                    raise ValueError
+                out[key] = int(round(float(v)))
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
 class ConfigManager:
     """线程安全的配置管理器，写入时原子落盘。"""
 
@@ -189,6 +234,7 @@ class ConfigManager:
                 data["workout"] = validate_workout(loaded.get("workout"), data["workout"])
             except ValueError:
                 pass
+            data["floating"] = validate_floating(loaded.get("floating"), data["floating"])
             if fresh and not data["receiver"]["mac"]:
                 data["receiver"]["mac"] = _read_legacy_mac()
             self._data = data
@@ -286,6 +332,17 @@ class ConfigManager:
             self._data["logging"] = validate_logging(partial, self._data["logging"])
             self.save()
             return copy.deepcopy(self._data["logging"])
+
+    def get_floating(self) -> dict[str, Any]:
+        with self._lock:
+            return copy.deepcopy(self._data["floating"])
+
+    def update_floating(self, partial: dict[str, Any]) -> dict[str, Any]:
+        """局部更新悬浮窗配置（enabled / topmost / locked / width / height / x / y），非法字段忽略。"""
+        with self._lock:
+            self._data["floating"] = validate_floating(partial, self._data["floating"])
+            self.save()
+            return copy.deepcopy(self._data["floating"])
 
     def get_workout(self) -> dict[str, Any]:
         with self._lock:
