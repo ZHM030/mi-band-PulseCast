@@ -2016,10 +2016,10 @@ class PulseCastApp(tk.Tk):
         partial: dict[str, Any] = {"width": w0, "height": h0}
         if cfg.get("x") is not None and cfg.get("y") is not None:
             try:
-                sw = self.winfo_screenwidth() / W.UI_SCALE
-                sh = self.winfo_screenheight() / W.UI_SCALE
-                partial["x"] = int(max(0, min(sw - w0, float(cfg["x"]))))
-                partial["y"] = int(max(0, min(sh - h0, float(cfg["y"]))))
+                from .floating import virtual_screen_logical
+                vx, vy, vw, vh = virtual_screen_logical(self)
+                partial["x"] = int(max(vx, min(vx + vw - w0, float(cfg["x"]))))
+                partial["y"] = int(max(vy, min(vy + vh - h0, float(cfg["y"]))))
             except (TypeError, ValueError, tk.TclError):
                 pass
         try:

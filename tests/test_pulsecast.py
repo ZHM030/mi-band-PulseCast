@@ -229,6 +229,36 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual((fl["width"], fl["height"]), (360, 176))
             self.assertTrue(fl["enabled"])
 
+    def test_virtual_screen_bounds_support_multimonitor(self) -> None:
+        import sys
+        from pulsecast import floating as floating_mod
+        if sys.platform != "win32":
+            self.skipTest("仅 Windows 使用 GetSystemMetrics 计算虚拟桌面范围")
+        # 双屏：主屏 2560×1440 在 (0,0)，副屏 1920×1080 在左侧 (-1920,0)
+        metrics = {76: -1920, 77: 0, 78: 4480, 79: 1440}
+        with mock.patch.object(floating_mod, "_user32") as fake_user32:
+            fake_user32.GetSystemMetrics.side_effect = lambda idx: metrics[idx]
+            self.assertEqual(floating_mod._virtual_screen_px(), (-1920, 0, 4480, 1440))
+            vx, vy, vw, vh = floating_mod.virtual_screen_logical()
+            self.assertEqual(
+                (vx, vy, vw, vh),
+                (-1920.0 / floating_mod.UI_SCALE, 0.0,
+                 4480.0 / floating_mod.UI_SCALE, 1440.0 / floating_mod.UI_SCALE),
+            )
+            # 取不到虚拟桌面指标时退回 1920×1080，不抛异常
+            fake_user32.GetSystemMetrics.side_effect = lambda idx: 0
+            self.assertIsNone(floating_mod._virtual_screen_px())
+            self.assertEqual(
+                floating_mod.virtual_screen_logical(),
+                (0.0, 0.0, 1920.0 / floating_mod.UI_SCALE, 1080.0 / floating_mod.UI_SCALE),
+            )
+        # 真实环境中虚拟桌面至少覆盖主屏宽度
+        vx, vy, vw, vh = floating_mod.virtual_screen_logical()
+        self.assertGreaterEqual(vw * floating_mod.UI_SCALE, 800)
+        self.assertGreaterEqual(vh * floating_mod.UI_SCALE, 600)
+        self.assertLessEqual(vx, 0.0)
+        self.assertLessEqual(vy, 0.0)
+
     def test_floating_renderer_all_layouts_and_hover_chrome(self) -> None:
         from pulsecast.floating import render_floating
         now = time.time()

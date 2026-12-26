@@ -12,6 +12,8 @@
 - Windows 下悬停、点击与拖拽由 16 ms 定时轮询系统光标位置与按键状态驱动（不依赖
   分层窗口的像素级命中测试，透明版式的透明区域也能稳定悬停、点击按钮与拖拽手柄），
   提交分层画面时把 Alpha 下限抬到 1/255，避免点击穿透到桌面；其他平台仍用 Tk 事件。
+- 多显示器：位置限制、拖动与配置恢复以整个虚拟桌面（所有显示器合并范围，可为负坐标）
+  为边界，悬浮窗可从主屏拖到任意一块副屏，并至少保留 48 逻辑像素可见。
 """
 
 from __future__ import annotations
@@ -104,6 +106,8 @@ if sys.platform == "win32":
         _user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
         _user32.GetAsyncKeyState.restype = ctypes.c_short
         _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        _user32.GetSystemMetrics.restype = ctypes.c_int
+        _user32.GetSystemMetrics.argtypes = [ctypes.c_int]
         _WIN32_LAYERED_READY = True
     except Exception:  # noqa: BLE001
         _WIN32_LAYERED_READY = False
@@ -250,6 +254,49 @@ def _window_covers(hwnd: int, px: int, py: int) -> bool:
         return bool(hit) and int(_user32.GetAncestor(hit, _GA_ROOT)) == int(hwnd)
     except Exception:  # noqa: BLE001
         return True
+
+
+# =========================================================================== 多显示器（虚拟桌面）范围
+_SM_XVIRTUALSCREEN = 76
+_SM_YVIRTUALSCREEN = 77
+_SM_CXVIRTUALSCREEN = 78
+_SM_CYVIRTUALSCREEN = 79
+
+
+def _virtual_screen_px(win: tk.Misc | None = None) -> tuple[int, int, int, int] | None:
+    """整个虚拟桌面（所有显示器合并范围）的物理像素矩形 (x, y, w, h)；x/y 可为负。
+
+    Windows 下用 GetSystemMetrics(SM_*VIRTUALSCREEN)：主屏在右、副屏在左/上方时
+    原点为负坐标，Tk 的 winfo_screenwidth 只覆盖主屏，无法用于多屏。
+    """
+    if _WIN32_LAYERED_READY:
+        try:
+            x = int(_user32.GetSystemMetrics(_SM_XVIRTUALSCREEN))
+            y = int(_user32.GetSystemMetrics(_SM_YVIRTUALSCREEN))
+            w = int(_user32.GetSystemMetrics(_SM_CXVIRTUALSCREEN))
+            h = int(_user32.GetSystemMetrics(_SM_CYVIRTUALSCREEN))
+            if w > 0 and h > 0:
+                return x, y, w, h
+        except Exception:  # noqa: BLE001
+            pass
+    if win is not None:
+        try:
+            vx, vy = int(win.winfo_vrootx()), int(win.winfo_vrooty())
+            vw, vh = int(win.winfo_vrootwidth()), int(win.winfo_vrootheight())
+            if vw > 0 and vh > 0:
+                return vx, vy, vw, vh
+        except tk.TclError:
+            pass
+    return None
+
+
+def virtual_screen_logical(win: tk.Misc | None = None) -> tuple[float, float, float, float]:
+    """整个虚拟桌面（含所有显示器）的逻辑坐标范围 (x, y, w, h)；取不到时退回 1920×1080。"""
+    rect = _virtual_screen_px(win)
+    if rect is None:
+        return 0.0, 0.0, 1920.0 / UI_SCALE, 1080.0 / UI_SCALE
+    vx, vy, vw, vh = rect
+    return vx / UI_SCALE, vy / UI_SCALE, vw / UI_SCALE, vh / UI_SCALE
 
 
 def _hittable(img: Image.Image) -> Image.Image:
@@ -1611,11 +1658,12 @@ class FloatingHeartWindow:
         return x, y
 
     def _clamp_pos(self, x: float, y: float, w: float, h: float) -> tuple[float, float]:
-        # 允许部分贴边/出屏，但至少保留 48 逻辑像素在屏幕内，保证鼠标能再次抓到
-        sw, sh = self._screen_logical()
+        # 范围取整个虚拟桌面（所有显示器）：允许多屏拖动与负坐标，允许部分贴边/出屏，
+        # 但至少保留 48 逻辑像素在虚拟桌面内，保证鼠标能再次抓到
+        vx, vy, vw, vh = virtual_screen_logical(self.win)
         keep = 48.0
-        x = max(-(w - keep), min(sw - keep, x))
-        y = max(-(h - keep), min(sh - keep, y))
+        x = max(vx - (w - keep), min(vx + vw - keep, x))
+        y = max(vy - (h - keep), min(vy + vh - keep, y))
         return x, y
 
     def _apply_geometry(self) -> None:
@@ -2039,14 +2087,13 @@ class FloatingHeartWindow:
         if abs(dx) > 0.5 or abs(dy) > 0.5:
             drag["moved"] = True
         if drag["mode"] == "move":
-            px = int(round(drag["geo"][0] + dx))
-            py = int(round(drag["geo"][1] + dy))
             pw, ph = drag["geo"][2], drag["geo"][3]
-            # 至少保留 48 逻辑像素在屏幕内，避免拖到完全看不见的位置
-            sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-            keep = int(round(48 * UI_SCALE))
-            px = max(-(pw - keep), min(sw - keep, px))
-            py = max(-(ph - keep), min(sh - keep, py))
+            # 以整个虚拟桌面（所有显示器）为范围限制位置，至少保留 48 逻辑像素在桌面内
+            lx, ly = self._clamp_pos(
+                (drag["geo"][0] + dx) / UI_SCALE, (drag["geo"][1] + dy) / UI_SCALE,
+                pw / UI_SCALE, ph / UI_SCALE,
+            )
+            px, py = int(round(lx * UI_SCALE)), int(round(ly * UI_SCALE))
             self._geo_px = [px, py, pw, ph]
             try:
                 self.win.geometry(f"{pw}x{ph}+{px}+{py}")

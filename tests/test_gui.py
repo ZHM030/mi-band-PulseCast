@@ -703,10 +703,52 @@ class GuiTests(unittest.TestCase):
         fl = self.ctrl.config()["floating"]
         self.assertEqual((fl["width"], fl["height"]), (360, 176))
         self.assertAlmostEqual(win.winfo_width(), 360 * scale, delta=3)
+
+        # 6b) 多显示器：虚拟桌面包含其他屏幕（副屏可在主屏左侧，坐标为负），可拖到副屏并持久化
+        self.ctrl.update_floating({"x": 200, "y": 200})
+        pump(app, 0.5)
+        with mock.patch.object(floating_mod, "_virtual_screen_px", return_value=(-1920, 0, 4480, 1440)):
+            # 位置钳制以整个虚拟桌面为范围：允许负坐标，仍保留 48 逻辑像素可见
+            self.assertEqual(fw._clamp_pos(-1500.0, 300.0, 360.0, 176.0), (-1500.0, 300.0))
+            self.assertEqual(fw._clamp_pos(-9999.0, 300.0, 360.0, 176.0), (-1920.0 - 360.0 + 48.0, 300.0))
+            self.assertEqual(fw._clamp_pos(9999.0, 300.0, 360.0, 176.0), (-1920.0 + 4480.0 - 48.0, 300.0))
+            # 拖拽路径：按住画面拖到左侧副屏（负坐标），位置写入配置
+            current = (180.0, 100.0)
+            point_at(*current)
+            pump(app, 0.2)
+            drag_by(-1400, 40)
+            pump(app, 0.5)
+            self.assertLess(win.winfo_rootx(), 0, "悬浮窗应能拖到副屏（负坐标）")
+            self.assertAlmostEqual(fw._geo_px[0] / scale, 200 - 1400, delta=3)
+            self.assertAlmostEqual(fw._geo_px[1] / scale, 200 + 40, delta=3)
+            fl = self.ctrl.config()["floating"]
+            self.assertAlmostEqual(fl["x"], 200 - 1400, delta=3)
+            self.assertAlmostEqual(fl["y"], 200 + 40, delta=3)
+            self.assertAlmostEqual(ConfigManager(self.cfg_path).get_floating()["x"], 200 - 1400, delta=3)
+            # 副屏上悬停仍正常（工具栏按钮位置按窗口实际位置计算）
+            current = (180.0, 100.0)
+            point_at(*current)
+            pump(app, 0.25)
+            self.assertTrue(fw._hover)
+            # 极端拖拽：不超出虚拟桌面（至少保留 48 逻辑像素可见）
+            drag_by(-6000, 0)
+            pump(app, 0.45)
+            self.assertAlmostEqual(fw._geo_px[0] / scale, -1920.0 - 360.0 + 48.0, delta=3)
+            # “恢复默认大小”保留副屏位置，不拉回主屏
+            self.ctrl.update_floating({"x": -1200, "y": 120})
+            pump(app, 0.5)
+            app.reset_floating_size()
+            pump(app, 0.5)
+            fl = self.ctrl.config()["floating"]
+            self.assertEqual((fl["x"], fl["y"]), (-1200, 120))
+            # 恢复主屏位置，便于后续隐藏 / 重新显示校验
+            self.ctrl.update_floating({"x": 200, "y": 200})
+            pump(app, 0.5)
         # 光标移出窗口后悬停结束（工具栏与手柄隐藏）
         in_state["pos"] = (5, 5)
         pump(app, 0.25)
         self.assertFalse(fw._hover)
+        fl = self.ctrl.config()["floating"]
 
         # 7) 隐藏与重新显示：保留尺寸和位置
         hc.sw_float._toggle()
